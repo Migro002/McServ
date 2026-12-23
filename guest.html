@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Servidor de Minecraft</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f8f5;--card:#fff;--fg:#14231a;--mut:#5b6e61;--line:#d7e3da;--acc:#1f9d57;--bad:#d64545}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1411;--card:#171e19;--fg:#e6efe8;--mut:#8fa396;--line:#263028;--acc:#3ddc84;--bad:#ff6b6b}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;padding:1rem}
+.card{width:100%;max-width:25rem;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:1.6rem;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.15)}
+h1{margin:.2rem 0 1rem;font-size:1.35rem}h2{margin:.2rem 0}.mut{color:var(--mut)}
+input{width:100%;font:600 1.4rem ui-monospace,monospace;letter-spacing:.15em;text-align:center;text-transform:uppercase;padding:.7rem;border-radius:12px;border:1px solid var(--line);background:transparent;color:inherit}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:12px;border:1px solid var(--line);background:transparent;color:inherit;padding:.6rem 1rem}
+.go{width:100%;margin-top:.8rem;padding:.8rem;border:0;background:var(--acc);color:#06210f;font-size:1.05rem}
+.go:disabled{opacity:.5;cursor:wait}
+.pill{display:inline-block;padding:.15rem .7rem;border-radius:99px;border:1px solid var(--line);font-size:.85rem}.pill.up{color:var(--acc);border-color:var(--acc)}
+code{background:rgba(127,127,127,.15);padding:.25rem .5rem;border-radius:8px;font-size:1rem}
+#msg{min-height:1.4rem;margin:.9rem 0 0}.err{color:var(--bad)}.link{border:0;color:var(--mut);font-weight:400;font-size:.85rem}
+</style></head><body>
+<main class="card">
+<h1>🎮 Servidor de Minecraft</h1>
+<form id="login">
+<p class="mut">Escribe el código que te dio el dueño del servidor</p>
+<input id="code" placeholder="ABCD-EFGH" autocomplete="off" autocapitalize="characters" maxlength="9" required>
+<button class="go">Entrar</button>
+</form>
+<section id="panel" hidden>
+<p class="mut">Hola <b id="who"></b></p>
+<h2 id="sname"></h2>
+<span id="state" class="pill"></span>
+<button id="start" class="go">Encender servidor</button>
+<p class="mut">Dirección en Minecraft:<br><code id="addr"></code> <button id="cp">Copiar</button></p>
+<button id="out" class="link">Salir</button>
+</section>
+<p id="msg"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+let code=store.get("mcserv-code")||"",timer;
+function say(t,bad){$("msg").textContent=t||"";$("msg").className=bad?"err":""}
+async function call(path,method){
+  const r=await fetch(path,{method:method||"GET",headers:{"X-Code":code}});
+  if(!r.ok)throw Object.assign(new Error((await r.text()).trim()),{status:r.status});
+  return r.json();
+}
+function logout(){code="";store.del("mcserv-code");clearInterval(timer);$("panel").hidden=true;$("login").hidden=false}
+async function refresh(){
+  try{
+    const s=await call("/g/status");
+    $("login").hidden=true;$("panel").hidden=false;
+    $("who").textContent=s.label||"amigo";$("sname").textContent=s.server;
+    const up=s.state==="corriendo";
+    $("state").textContent=up?"encendido":"apagado";$("state").className="pill"+(up?" up":"");
+    $("start").hidden=up;
+    $("addr").textContent=location.hostname+":"+s.port;
+  }catch(e){
+    if(e.status===403||e.status===404){logout();say(e.message,true)}else say(e.message||"Sin conexión",true)
+  }
+}
+function enter(){clearInterval(timer);refresh();timer=setInterval(refresh,3000)}
+$("login").onsubmit=e=>{e.preventDefault();code=$("code").value.trim();say("");store.set("mcserv-code",code);enter()};
+$("start").onclick=async()=>{
+  $("start").disabled=true;say("Enviando…");
+  try{const r=await call("/g/start","POST");say(r.msg,!r.ok)}catch(e){say(e.message,true)}
+  $("start").disabled=false;refresh();
+};
+$("cp").onclick=()=>{ // por http (sin https) clipboard no existe: se usa el método antiguo
+  const t=$("addr").textContent;
+  if(navigator.clipboard)return navigator.clipboard.writeText(t).then(()=>say("Dirección copiada"));
+  const a=document.createElement("textarea");a.value=t;document.body.append(a);a.select();
+  say(document.execCommand("copy")?"Dirección copiada":t);a.remove();
+};
+$("out").onclick=logout;
+if(code)enter();
+</script></body></html>

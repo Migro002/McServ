@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>mcserv</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314301c'/%3E%3Cpath d='M32 10 52 21v22L32 54 12 43V21z' fill='%233ddc84'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#f4f8f5;--side:#e8f1ea;--card:#fff;--fg:#14231a;--mut:#5b6e61;--line:#d7e3da;--acc:#1f9d57;--on:#fff;--bad:#d64545;--warn:#b7791f;--term:#0d1210;--termfg:#cfe8d5}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1411;--side:#0b100d;--card:#171e19;--fg:#e6efe8;--mut:#8fa396;--line:#263028;--acc:#3ddc84;--on:#06210f;--bad:#ff6b6b;--warn:#ffd166;--term:#080b09;--termfg:#cfe8d5}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;display:grid;grid-template-columns:15rem 1fr;min-height:100vh;background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif}
+@media(max-width:760px){body{grid-template-columns:1fr}aside{flex-direction:row!important;flex-wrap:wrap;align-items:center}}
+aside{background:var(--side);border-right:1px solid var(--line);padding:1rem;display:flex;flex-direction:column;gap:.5rem}
+.brand{display:flex;align-items:center;gap:.6rem;font-weight:700;font-size:1.2rem;margin-bottom:.6rem}.brand svg{width:2rem;height:2rem}
+.item{display:flex;align-items:center;gap:.6rem;width:100%;text-align:left;padding:.6rem .7rem;border-radius:10px;border:1px solid transparent;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.item:hover{background:rgba(127,127,127,.12)}.item.on{background:var(--card);border-color:var(--line);font-weight:600}.item small{margin-left:auto;color:var(--mut)}
+.dot{width:.65rem;height:.65rem;border-radius:50%;background:#888}.dot.up{background:var(--acc);box-shadow:0 0 8px var(--acc)}
+.grow{flex:1}
+main{padding:1.4rem 1.6rem;max-width:62rem;width:100%}
+.btn{font:inherit;font-weight:600;cursor:pointer;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:.5rem .9rem}
+.btn:hover{border-color:var(--acc)}.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on)}.btn.danger{color:var(--bad)}.btn.sm{padding:.15rem .55rem;font-size:.8rem}.btn.wide{width:100%}
+.btn:disabled{opacity:.45;cursor:not-allowed}.busy .btn{pointer-events:none;opacity:.6}
+input,select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem}
+input:focus,select:focus{outline:2px solid var(--acc);outline-offset:0}select option{background:var(--card)}
+label{display:flex;flex-direction:column;gap:.25rem;font-size:.8rem;color:var(--mut)}label.chk{flex-direction:row;align-items:center;gap:.5rem;font-size:.9rem;color:var(--fg)}
+form.row{display:flex;flex-wrap:wrap;gap:.8rem;align-items:end}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1.2rem}
+.top{display:flex;flex-wrap:wrap;align-items:center;gap:.8rem;margin-bottom:1rem}.top h1{margin:0;font-size:1.7rem}
+.pill{display:inline-block;padding:.1rem .65rem;border-radius:99px;border:1px solid var(--line);font-size:.8rem;color:var(--mut)}.pill.up{color:var(--acc);border-color:var(--acc)}
+.addr{font:600 .85rem ui-monospace,monospace;background:rgba(127,127,127,.14);border:0;border-radius:8px;padding:.35rem .6rem;cursor:pointer;color:inherit}
+.power{margin-left:auto;font-size:1rem;padding:.7rem 1.4rem}
+.tabs{display:flex;gap:.3rem;border-bottom:1px solid var(--line);margin-bottom:1rem;overflow-x:auto}
+.tabs button{font:inherit;background:none;border:0;border-bottom:3px solid transparent;color:var(--mut);padding:.6rem .9rem;cursor:pointer;white-space:nowrap}
+.tabs button.on{color:var(--fg);border-color:var(--acc);font-weight:600}
+.term{background:var(--term);color:var(--termfg);border-radius:12px 12px 0 0;padding:.8rem;height:26rem;overflow:auto;font:.78rem/1.45 ui-monospace,monospace;margin:0;white-space:pre-wrap;word-break:break-word}
+.term .w{color:#ffd166}.term .e{color:#ff6b6b}.term .j{color:#6ee7ff}
+.cmd{display:flex;gap:.5rem;align-items:center;background:var(--term);border-radius:0 0 12px 12px;padding:.5rem .6rem;border-top:1px solid #1d2a21}
+.cmd span{color:var(--acc);font-family:ui-monospace,monospace}.cmd input{flex:1;border:0;background:transparent;color:var(--termfg);font-family:ui-monospace,monospace}.cmd input:focus{outline:0}
+.pcard{display:flex;gap:.9rem;align-items:flex-start;padding:.8rem 0;border-bottom:1px solid var(--line)}.pcard:last-child{border:0}
+.av{width:2.6rem;height:2.6rem;border-radius:10px;background:linear-gradient(135deg,#3ddc84,#1f9d57);color:#06210f;display:grid;place-items:center;font-weight:800;font-size:1.2rem;flex:none}
+.bk{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.5rem}.chip{border:1px solid var(--line);border-radius:99px;padding:.15rem .3rem .15rem .7rem;font-size:.8rem;display:inline-flex;gap:.4rem;align-items:center}
+.drop{display:grid;place-items:center;gap:.3rem;text-align:center;border:2px dashed var(--line);border-radius:14px;padding:1.6rem;cursor:pointer;color:var(--mut)}.drop:hover,.drop.over{border-color:var(--acc);color:var(--fg)}
+.file{display:flex;align-items:center;gap:.7rem;padding:.55rem 0;border-bottom:1px solid var(--line)}.file b{flex:1;font-weight:500;word-break:break-all}
+.inv{display:flex;flex-wrap:wrap;align-items:center;gap:.7rem;padding:.7rem 0;border-bottom:1px solid var(--line)}.inv code{font:700 1.15rem ui-monospace,monospace;letter-spacing:.1em;color:var(--acc)}
+.mut{color:var(--mut)}.err{color:var(--bad)}.tip{font-size:.85rem;color:var(--mut);margin:.7rem 0 0}a{color:var(--acc)}h2{font-size:1.05rem;margin:1.4rem 0 .6rem}
+#msg{position:fixed;right:1rem;bottom:1rem;max-width:24rem;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:10px;padding:.7rem 1rem;box-shadow:0 8px 30px rgba(0,0,0,.3);white-space:pre-wrap;z-index:9}#msg.bad{border-left-color:var(--bad)}
+.hero{text-align:center;padding:3rem 1rem}.hero h1{font-size:2rem;margin:.5rem 0}
+</style></head><body>
+<aside>
+<div class="brand"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#14301c"/><path d="M32 10 52 21v22L32 54 12 43V21z" fill="#3ddc84"/><path d="M32 10 52 21 32 32 12 21z" fill="#8ef0b3"/><path d="M32 32v22L12 43V21z" fill="#2aa862"/></svg>mcserv</div>
+<nav id="list"></nav>
+<button id="bnew" class="btn primary wide">＋ Nuevo servidor</button>
+<div class="grow"></div>
+<button id="bquit" class="btn wide" title="Los servidores de Minecraft siguen encendidos">Cerrar mcserv</button>
+</aside>
+<main>
+
+<section id="vwelcome" class="card hero" hidden>
+<div style="font-size:3rem">⛏️</div><h1>Crea tu primer servidor</h1>
+<p class="mut">Elige vanilla, Paper (plugins) o Fabric (mods). Todo se hace desde aquí.</p>
+<button class="btn primary" onclick="show('new')">Crear servidor</button>
+</section>
+
+<section id="vnew" class="card" hidden>
+<h1 style="margin-top:0">Nuevo servidor</h1>
+<form id="fnew" class="row">
+<label>Nombre<input name="name" required pattern="[^/\\.]+" placeholder="survival"></label>
+<label>Tipo<select name="kind"><option value="">Vanilla (sin mods)</option><option value="paper">Paper (plugins)</option><option value="fabric">Fabric (mods)</option></select></label>
+<label>Versión de Minecraft<select name="version" id="ver"><option value="latest">Última (latest)</option></select></label>
+<label>RAM<input name="ram" value="2G" required pattern="[1-9][0-9]*[MG]" style="width:6rem"></label>
+<label>Puerto<input name="port" id="nport" type="number" value="25565" min="1" max="65535" required style="width:7rem"></label>
+<label class="chk"><input name="offline" type="checkbox">No premium (sin cuenta oficial)</label>
+<label class="chk"><input name="eula" type="checkbox" required>Acepto el&nbsp;<a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">EULA de Mojang</a></label>
+<button class="btn primary">Crear servidor</button>
+</form>
+<p class="tip err" id="verr"></p>
+<p class="tip">Descarga el servidor oficial y puede tardar. Si luego quieres usar un mundo que ya tienes, impórtalo en Ajustes. Paper y Fabric pueden no tener todavía la versión más nueva.</p>
+</section>
+
+<section id="vsrv" hidden>
+<div class="top">
+<h1 id="hname"></h1><span id="hkind" class="pill"></span><span id="hstate" class="pill"></span>
+<button id="haddr" class="addr" title="Clic para copiar"></button>
+<button id="power" class="btn primary power"></button>
+</div>
+<div class="tabs" id="tabs">
+<button data-t="consola">🖥️ Consola</button><button data-t="jugadores">👥 Jugadores</button><button data-t="mods">🧩 Mods y plugins</button><button data-t="invitar">🔑 Invitar</button><button data-t="ajustes">⚙️ Ajustes</button>
+</div>
+
+<div class="panel" data-t="consola">
+<pre id="log" class="term"></pre>
+<form id="fcmd" class="cmd"><span>&gt;</span><input id="cmd" autocomplete="off" spellcheck="false"><button class="btn sm primary">Enviar</button></form>
+<p class="tip">Escribe comandos del servidor sin la barra, por ejemplo <code>op Steve</code>, <code>say hola</code> o <code>time set day</code>.</p>
+</div>
+
+<div class="panel" data-t="jugadores" hidden>
+<div class="card"><div id="plist"></div></div>
+<p class="tip">Se guarda una copia del inventario al entrar, al morir y al salir. La copia anterior se borra 5 minutos después de una nueva. La de «murió» es el último guardado del servidor (se autoguarda cada ~5 min), no el instante exacto. Para restaurar, el jugador debe estar desconectado.</p>
+</div>
+
+<div class="panel" data-t="mods" hidden>
+<div id="modsvanilla" class="card" hidden><b>Este servidor es vanilla</b> y no carga mods ni plugins.<p class="mut">Crea uno <b>Paper</b> (plugins) o <b>Fabric</b> (mods) desde «Nuevo servidor» e importa tu mundo en Ajustes.</p></div>
+<div id="modsbox" class="card" hidden>
+<label class="drop" id="drop"><span style="font-size:2rem">📦</span><b id="modstitle"></b><span>Arrastra archivos .jar aquí o haz clic para elegirlos</span><input id="modfile" type="file" accept=".jar" multiple hidden></label>
+<div id="mlist"></div>
+<p class="tip" id="modstip"></p>
+</div>
+</div>
+
+<div class="panel" data-t="invitar" hidden>
+<div class="card">
+<p style="margin-top:0">Tus amigos abren una página, escriben su código y pueden <b>encender</b> este servidor (no apagarlo).</p>
+<form class="row" id="finv"><label>Nombre del amigo (opcional)<input name="label" maxlength="30" placeholder="Pedro"></label><button class="btn primary">Crear código</button></form>
+<div id="ilist"></div>
+<h2>Dirección para tus amigos</h2>
+<label>IP o dominio (cámbiala si juegan desde fuera de tu red)<input id="ipin" style="max-width:20rem"></label>
+<p class="tip" id="guesturl"></p>
+<p class="tip err" id="gerr"></p>
+<p class="tip">Para amigos fuera de tu casa hace falta que puedan llegar a tu PC: abrir los puertos en el router (7879 y el del servidor) o usar una VPN como Tailscale. mcserv no lo configura. mcserv debe estar abierto para que los códigos funcionen.</p>
+</div>
+</div>
+
+<div class="panel" data-t="ajustes" hidden>
+<div class="card">
+<form id="fset" class="row">
+<label>RAM<input id="sram" required pattern="[1-9][0-9]*[MG]" style="width:6rem"></label>
+<label>Puerto<input id="sport" type="number" min="1" max="65535" required style="width:7rem"></label>
+<label class="chk"><input id="soff" type="checkbox">No premium (sin cuenta oficial)</label>
+<button class="btn primary">Guardar</button>
+</form>
+<p class="tip">Los cambios se aplican al reiniciar el servidor. No premium: cualquiera entra con cualquier nombre; si abres el servidor a internet, activa la whitelist.</p>
+<h2>Importar mundo</h2>
+<form id="fimp" class="row"><label style="flex:1;min-width:16rem">Ruta de la carpeta del mundo o de un .zip<input id="ipath" required placeholder="/home/tu-usuario/Descargas/mi-mundo.zip"></label><button class="btn">Importar</button></form>
+<p class="tip">El servidor debe estar apagado. El mundo actual no se borra: se guarda como <code>world.bak-fecha</code>. En Dolphin: selecciona el archivo y pulsa Ctrl+Shift+C para copiar su ubicación.</p>
+<p class="tip">Carpeta del servidor: <code id="sdir"></code></p>
+</div>
+</div>
+</section>
+</main>
+<div id="msg" hidden></div>
+
+<script>
+const T="__TOKEN__";
+const $=id=>document.getElementById(id);
+const h=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const KIND={"":"Vanilla",paper:"Paper · plugins",fabric:"Fabric · mods"},WHY={join:"Al entrar",death:"Murió",leave:"Al salir"};
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}}; // con privacidad estricta localStorage lanza error
+let servers=[],sel=null,tab="consola",info={ip:"127.0.0.1",guestPort:7879,root:""},msgT;
+
+addEventListener("error",e=>say("Error en la página: "+e.message,true));
+addEventListener("unhandledrejection",e=>say("Error: "+(e.reason&&e.reason.message||e.reason),true));
+async function api(path,o={}){
+  const init={headers:{"X-Token":T}};
+  if(o.json!==undefined){init.method="POST";init.headers["Content-Type"]="application/json";init.body=JSON.stringify(o.json)}
+  else if(o.form){init.method="POST";init.body=o.form}
+  const r=await fetch(path,init);
+  if(!r.ok)throw new Error((await r.text()).trim()||r.statusText);
+  return path.startsWith("/api/log")?r.text():r.json(); // el log es texto; todo lo demás JSON
+}
+function say(t,bad){const m=$("msg");m.textContent=t;m.className=bad?"bad":"";m.hidden=!t;clearTimeout(msgT);if(t)msgT=setTimeout(()=>m.hidden=true,bad?12000:6000)}
+const ago=t=>{const s=(Date.now()-new Date(t))/1000;return s<60?"hace unos segundos":s<3600?"hace "+Math.round(s/60)+" min":s<86400?"hace "+Math.round(s/3600)+" h":"hace "+Math.round(s/86400)+" d"};
+const size=n=>n>1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" KB";
+const cur=()=>servers.find(s=>s.name===sel);
+function copy(text){
+  const done=()=>say("Copiado");
+  if(navigator.clipboard)navigator.clipboard.writeText(text).then(done,()=>say(text));else say(text);
+}
+
+function show(v){
+  for(const k of["welcome","new","srv"])$("v"+k).hidden=k!==v;
+  if(v==="new"){sel=null;renderList();$("nport").value=Math.max(25564,...servers.map(s=>s.port))+1}
+}
+function setTab(t){
+  tab=t;
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
+  document.querySelectorAll(".panel").forEach(p=>p.hidden=p.dataset.t!==t);
+  poll();
+}
+function pick(name){
+  const s=servers.find(x=>x.name===name);if(!s)return;sel=name;
+  $("sram").value=s.ram;$("sport").value=s.port;$("soff").checked=s.offline;
+  $("sdir").textContent=info.root+"/"+name;
+  $("log").textContent="";
+  show("srv");renderList();renderHead();setTab("consola");
+}
+
+function renderList(){
+  $("list").replaceChildren(...servers.map(s=>h("button",{className:"item"+(s.name===sel?" on":""),onclick:()=>pick(s.name)},
+    h("i",{className:"dot"+(s.state==="corriendo"?" up":"")}),s.name,h("small",{},s.kind||"vanilla"))));
+}
+function renderHead(){
+  const s=cur();if(!s)return;
+  const up=s.state==="corriendo";
+  $("hname").textContent=s.name;$("hkind").textContent=KIND[s.kind];
+  $("hstate").textContent=up?"encendido":"apagado";$("hstate").className="pill"+(up?" up":"");
+  $("haddr").textContent=info.ip+":"+s.port;
+  $("power").textContent=up?"■ Apagar":"▶ Encender";
+  $("power").className="btn power "+(up?"danger":"primary");
+  const c=$("cmd");c.disabled=!up;c.placeholder=up?"Escribe un comando y pulsa Enter…":"Enciende el servidor para enviar comandos";
+}
+
+async function run(body,okMsg){
+  document.body.classList.add("busy");
+  say("Trabajando… (crear descarga el servidor y puede tardar)");
+  let ok=false;
+  try{const r=await api("/api/run",{json:body});ok=r.ok;say(r.msg||okMsg||"Listo",!r.ok)}
+  catch(e){say(e.message,true)}
+  document.body.classList.remove("busy");
+  await poll();
+  return ok;
+}
+
+async function poll(){
+  try{
+    servers=await api("/api/list");
+    if(sel&&!cur())sel=null;
+    if(!sel&&$("vnew").hidden){if(servers.length)return pick(servers[0].name);show("welcome")}
+    renderList();renderHead();
+    if(!sel)return;
+    if(tab==="consola")await loadLog();
+    if(tab==="jugadores")await loadPlayers();
+    if(tab==="mods")await loadMods();
+    if(tab==="invitar")await loadInvites();
+  }catch(e){say(e.message,true)}
+}
+
+async function loadLog(){
+  const t=await api("/api/log?name="+encodeURIComponent(sel)),p=$("log");
+  const end=p.scrollTop+p.clientHeight>=p.scrollHeight-6;
+  const cls=l=>/\bERROR\b|Exception/.test(l)?"e":/\bWARN\b/.test(l)?"w":/joined the game|left the game/.test(l)?"j":"";
+  p.replaceChildren(...(t||"(sin registro todavía: enciende el servidor)").split("\n").map(l=>h("div",{className:cls(l),textContent:l})));
+  if(end)p.scrollTop=p.scrollHeight;
+}
+async function loadPlayers(){
+  const ps=await api("/api/players?name="+encodeURIComponent(sel)),box=$("plist");
+  if(!ps.length){box.replaceChildren(h("p",{className:"mut"},"Aún no se ha unido nadie."));return}
+  box.replaceChildren(...ps.map(p=>h("div",{className:"pcard"},
+    h("div",{className:"av",textContent:p.name[0].toUpperCase()}),
+    h("div",{},h("b",{},p.name)," ",h("span",{className:"pill"+(p.online?" up":"")},p.online?"en línea":"fuera")," ",h("small",{className:"mut"},ago(p.last)),
+      h("div",{className:"bk"},...(p.backups.length?p.backups.map(b=>h("span",{className:"chip"},WHY[b.why]+" · "+ago(b.at),
+        h("button",{className:"btn sm",disabled:p.online,title:p.online?"Debe estar desconectado":"",textContent:"Restaurar",onclick:()=>restorePlayer(p.name,b)}))):[h("small",{className:"mut"},"Sin copias todavía")]))))));
+}
+async function restorePlayer(player,b){
+  if(!confirm("¿Devolver a "+player+" el inventario de «"+WHY[b.why].toLowerCase()+"» ("+ago(b.at)+")? Reemplaza su inventario actual."))return;
+  try{await api("/api/restore",{json:{name:sel,player,file:b.file}});say("Inventario de "+player+" restaurado")}catch(e){say(e.message,true)}
+}
+async function loadMods(){
+  const m=await api("/api/mods?name="+encodeURIComponent(sel));
+  $("modsvanilla").hidden=!!m.dir;$("modsbox").hidden=!m.dir;
+  if(!m.dir)return;
+  const plug=m.dir==="plugins";
+  $("modstitle").textContent=plug?"Plugins de Paper":"Mods de Fabric";
+  $("modstip").textContent=(plug?"Los plugins":"Los mods")+" se cargan al reiniciar el servidor."+(plug?"":" Casi todos los mods necesitan también «Fabric API»; tus amigos necesitan los mismos mods en su Minecraft.");
+  $("mlist").replaceChildren(...(m.files.length?m.files.map(f=>h("div",{className:"file"},h("b",{},f.name),h("small",{className:"mut"},size(f.size)),
+    h("button",{className:"btn sm danger",textContent:"Quitar",onclick:async()=>{if(confirm("¿Quitar "+f.name+"?")){try{await api("/api/mods/delete",{json:{name:sel,file:f.name}});loadMods()}catch(e){say(e.message,true)}}}}))):[h("p",{className:"mut"},"Todavía no hay ningún archivo.")]));
+}
+async function upload(files){
+  if(!files.length)return;
+  const f=new FormData();for(const x of files)f.append("file",x,x.name);
+  say("Subiendo…");
+  try{const r=await api("/api/mods/upload?name="+encodeURIComponent(sel),{form:f});say(r.n+" archivo(s) añadido(s). Reinicia el servidor para cargarlos.")}catch(e){say(e.message,true)}
+  loadMods();
+}
+const ipin=$("ipin");
+async function loadInvites(){
+  const all=await api("/api/invites"),mine=all.filter(i=>i.server===sel),s=cur();
+  const ip=ipin.value||info.ip;
+  $("guesturl").textContent="Página de tus amigos: http://"+ip+":"+info.guestPort;
+  $("gerr").textContent=info.guestErr?"No se pudo abrir el puerto de invitados: "+info.guestErr:"";
+  $("ilist").replaceChildren(...(mine.length?mine.map(i=>h("div",{className:"inv"},h("code",{},i.code),h("span",{className:"mut",style:"flex:1"},i.label||"sin nombre"),
+    h("button",{className:"btn sm",textContent:"Copiar invitación",onclick:()=>copy("Entra a http://"+ip+":"+info.guestPort+" con el código "+i.code+" para encender el servidor «"+s.name+"». Luego juega en "+ip+":"+s.port+".")}),
+    h("button",{className:"btn sm danger",textContent:"Borrar",onclick:async()=>{if(confirm("¿Borrar el código "+i.code+"? Esa persona ya no podrá encender el servidor.")){await api("/api/invites/del",{json:{code:i.code}});loadInvites()}}}))):[h("p",{className:"mut"},"Aún no hay códigos para este servidor.")]));
+}
+
+$("bnew").onclick=()=>show("new");
+$("tabs").onclick=e=>{if(e.target.dataset.t)setTab(e.target.dataset.t)};
+$("power").onclick=()=>{const s=cur();run({cmd:s.state==="corriendo"?"stop":"start",name:s.name})};
+$("haddr").onclick=()=>copy($("haddr").textContent);
+$("fcmd").onsubmit=async e=>{e.preventDefault();const l=$("cmd").value.trim();if(!l)return;
+  try{await api("/api/cmd",{json:{name:sel,line:l}});$("cmd").value="";setTimeout(loadLog,500)}catch(x){say(x.message,true)}};
+$("fset").onsubmit=e=>{e.preventDefault();run({cmd:"set",name:sel,ram:$("sram").value,port:+$("sport").value,offline:$("soff").checked})};
+$("fimp").onsubmit=e=>{e.preventDefault();run({cmd:"import",name:sel,path:$("ipath").value.trim()})};
+$("finv").onsubmit=async e=>{e.preventDefault();
+  try{await api("/api/invites/new",{json:{server:sel,label:new FormData(e.target).get("label")}});e.target.reset();loadInvites()}catch(x){say(x.message,true)}};
+$("fnew").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),name=f.get("name");
+  if(await run({cmd:"create",name,kind:f.get("kind"),version:f.get("version"),ram:f.get("ram"),port:+f.get("port"),offline:f.get("offline")==="on",eula:true})){e.target.reset();pick(name)}};
+const drop=$("drop");
+$("modfile").onchange=e=>{upload([...e.target.files]);e.target.value=""};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};
+drop.ondragleave=()=>drop.classList.remove("over");
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");upload([...e.dataTransfer.files])};
+ipin.onchange=()=>{store.set("mcserv-ip",ipin.value);loadInvites()};
+$("bquit").onclick=async()=>{if(!confirm("¿Cerrar mcserv?\nLos servidores de Minecraft siguen encendidos, pero los amigos no podrán usar sus códigos y no se guardarán copias de inventarios hasta que vuelvas a abrirla."))return;
+  try{await api("/api/quit",{json:{}})}catch(e){}document.body.innerHTML='<main style="padding:3rem"><h1>mcserv cerrado</h1><p class="mut">Ábrela de nuevo desde el menú de aplicaciones.</p></main>'};
+
+function loadVersions(){ // sin internet queda solo "latest" y se reintenta
+  api("/api/versions").then(v=>{$("verr").textContent="";$("ver").append(...v.map(x=>h("option",{value:x,textContent:x})))})
+    .catch(e=>{$("verr").textContent="No pude cargar las versiones ("+e.message+"). Puedes crear igual con «Última»; reintento solo.";setTimeout(loadVersions,10000)});
+}
+(async()=>{
+  try{info=await api("/api/info")}catch(e){say("No pude hablar con mcserv: "+e.message,true)}
+  ipin.value=store.get("mcserv-ip")||info.ip;
+  loadVersions();
+  await poll();setInterval(poll,2000);
+})();
+</script></body></html>

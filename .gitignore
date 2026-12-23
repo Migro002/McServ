@@ -1,0 +1,21 @@
+# Compiled binaries
+/mcserv
+/mcserv.exe
+/dist/
+/build/
+
+# Go test/build artifacts
+*.test
+*.out
+coverage*
+*.prof
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local server data (never commit worlds, player data, logs or invite codes)
+/mcserv-data/
+/data/

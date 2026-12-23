@@ -1,0 +1,367 @@
+package main
+
+import (
+	"crypto/rand"
+	_ "embed"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+//go:embed index.html
+var page string
+
+//go:embed icon.svg
+var iconSVG string
+
+const uiAddr = "127.0.0.1:7878"
+
+// La UI reutiliza la CLI (se ejecuta a sí misma) para no duplicar validaciones. Además así java
+// queda como hijo del proceso `start`, que termina, y nunca como zombi de la UI.
+func runSelf(args ...string) (string, error) {
+	exe, _ := os.Executable()
+	out, err := exec.Command(exe, args...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+func dataHome() string {
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return d
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share")
+}
+
+// installLauncher deja mcserv en el menú de aplicaciones, con icono, para abrirla con un clic.
+func installLauncher(exe, data string) error {
+	icon := filepath.Join(data, "icons", "hicolor", "scalable", "apps", "mcserv.svg")
+	entry := filepath.Join(data, "applications", "mcserv.desktop")
+	for _, p := range []string{icon, entry} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(icon, []byte(iconSVG), 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(entry, []byte(fmt.Sprintf("[Desktop Entry]\nType=Application\nName=mcserv\nComment=Servidores de Minecraft\nExec=%q ui\nIcon=%s\nTerminal=false\nCategories=Game;\n", exe, icon)), 0o755)
+}
+
+func lanIP() string {
+	c, err := net.Dial("udp", "192.0.2.1:9") // no envía nada: solo averigua por qué interfaz saldría
+	if err != nil {
+		return "127.0.0.1"
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).IP.String()
+}
+
+var jarRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-() \[\]]{0,150}\.jar$`)
+
+func validJar(n string) bool { return jarRe.MatchString(n) }
+
+type modFile struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+func listMods(d string, c Config) []modFile {
+	files := []modFile{}
+	if c.ModsDir() == "" {
+		return files
+	}
+	ents, _ := os.ReadDir(filepath.Join(d, c.ModsDir()))
+	for _, e := range ents {
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && validJar(e.Name()) {
+			files = append(files, modFile{e.Name(), info.Size()})
+		}
+	}
+	return files
+}
+
+func addMod(d string, c Config, filename string, r io.Reader) error {
+	if c.ModsDir() == "" {
+		return fmt.Errorf("este servidor es vanilla y no carga mods ni plugins: crea uno Paper (plugins) o Fabric (mods)")
+	}
+	if !validJar(filename) {
+		return fmt.Errorf("%q no es un .jar con nombre válido", filename)
+	}
+	dst := filepath.Join(d, c.ModsDir(), filename)
+	if err := writeFile(dst+".part", r); err != nil {
+		os.Remove(dst + ".part")
+		return err
+	}
+	return os.Rename(dst+".part", dst)
+}
+
+// srv valida el nombre y devuelve la carpeta y la configuración del servidor.
+func srv(w http.ResponseWriter, name string) (string, Config, bool) {
+	if !validName(name) {
+		http.Error(w, "nombre inválido", http.StatusBadRequest)
+		return "", Config{}, false
+	}
+	d := filepath.Join(root(), name)
+	c, err := tryCfg(d)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return "", Config{}, false
+	}
+	return d, c, true
+}
+
+func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(v) != nil {
+		http.Error(w, "petición inválida", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func openBrowser() { exec.Command("xdg-open", "http://"+uiAddr).Start() } // sin xdg-open basta abrir la URL a mano
+
+func ui() {
+	ln, err := net.Listen("tcp", uiAddr)
+	if err != nil { // ya hay una mcserv abierta: solo mostrarla
+		openBrowser()
+		return
+	}
+	if exe, err := os.Executable(); err == nil && !strings.HasPrefix(exe, os.TempDir()) { // no registrar un `go run`
+		installLauncher(exe, dataHome())
+	}
+	go watch()
+	startGuest()
+
+	b := make([]byte, 16)
+	rand.Read(b)
+	token := hex.EncodeToString(b)                                                                 // frena a webs ajenas que intenten llamar a localhost
+	hostOK := func(r *http.Request) bool { return r.Host == uiAddr || r.Host == "localhost:7878" } // anti DNS-rebinding
+	guard := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !hostOK(r) || r.Header.Get("X-Token") != token {
+				http.Error(w, "prohibido", http.StatusForbidden)
+				return
+			}
+			h(w, r)
+		}
+	}
+	reply := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json") // sin esto Go lo detecta como text/plain y la página lo recibe como texto
+		json.NewEncoder(w).Encode(v)
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" || !hostOK(r) {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, strings.Replace(page, "__TOKEN__", token, 1))
+	})
+	mux.HandleFunc("/api/list", guard(func(w http.ResponseWriter, r *http.Request) { reply(w, listRows()) }))
+	mux.HandleFunc("/api/info", guard(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"ip": lanIP(), "guestPort": guestPort, "guestErr": guestErr, "root": root()})
+	}))
+	mux.HandleFunc("/api/versions", guard(func(w http.ResponseWriter, r *http.Request) {
+		var m manifest
+		if err := fetchJSON(manifestURL, &m); err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		reply(w, releaseIDs(m))
+	}))
+	mux.HandleFunc("/api/log", guard(func(w http.ResponseWriter, r *http.Request) {
+		d, _, ok := srv(w, r.URL.Query().Get("name"))
+		if !ok {
+			return
+		}
+		b, _ := os.ReadFile(filepath.Join(d, "latest.out"))
+		if len(b) > 32768 {
+			b = b[len(b)-32768:]
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Write(b)
+	}))
+	mux.HandleFunc("/api/run", guard(func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Cmd, Name, RAM, Version, Path, Kind string
+			Port                                int
+			Eula, Offline                       bool
+		}
+		if !readBody(w, r, &q) {
+			return
+		}
+		if !validName(q.Name) {
+			http.Error(w, "nombre inválido", http.StatusBadRequest)
+			return
+		}
+		args := []string{q.Cmd, q.Name}
+		port := strconv.Itoa(q.Port)
+		switch q.Cmd {
+		case "start", "stop":
+		case "set":
+			args = append(args, "-ram", q.RAM, "-port", port, "-offline="+strconv.FormatBool(q.Offline))
+		case "import":
+			if q.Path == "" {
+				http.Error(w, "falta la ruta", http.StatusBadRequest)
+				return
+			}
+			args = append(args, q.Path)
+		case "create":
+			args = append(args, "-kind", q.Kind, "-ram", q.RAM, "-port", port, "-version", q.Version, "-offline="+strconv.FormatBool(q.Offline))
+			if q.Eula {
+				args = append(args, "-eula")
+			}
+		default:
+			http.Error(w, "comando inválido", http.StatusBadRequest)
+			return
+		}
+		out, err := runSelf(args...)
+		reply(w, map[string]any{"ok": err == nil, "msg": out})
+	}))
+	mux.HandleFunc("/api/cmd", guard(func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Name, Line string }
+		if !readBody(w, r, &q) {
+			return
+		}
+		d, _, ok := srv(w, q.Name)
+		if !ok {
+			return
+		}
+		if err := sendCmd(d, q.Line); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		reply(w, map[string]any{"ok": true})
+	}))
+	mux.HandleFunc("/api/players", guard(func(w http.ResponseWriter, r *http.Request) {
+		d, _, ok := srv(w, r.URL.Query().Get("name"))
+		if !ok {
+			return
+		}
+		_, up := pidOf(d)
+		reply(w, playerRows(d, up))
+	}))
+	mux.HandleFunc("/api/restore", guard(func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Name, Player, File string }
+		if !readBody(w, r, &q) {
+			return
+		}
+		d, _, ok := srv(w, q.Name)
+		if !ok {
+			return
+		}
+		if err := restore(d, q.Player, q.File); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		reply(w, map[string]any{"ok": true})
+	}))
+	mux.HandleFunc("/api/mods", guard(func(w http.ResponseWriter, r *http.Request) {
+		d, c, ok := srv(w, r.URL.Query().Get("name"))
+		if !ok {
+			return
+		}
+		reply(w, map[string]any{"dir": c.ModsDir(), "files": listMods(d, c)})
+	}))
+	mux.HandleFunc("/api/mods/upload", guard(func(w http.ResponseWriter, r *http.Request) {
+		d, c, ok := srv(w, r.URL.Query().Get("name"))
+		if !ok {
+			return
+		}
+		if r.Method != http.MethodPost {
+			http.Error(w, "método no permitido", http.StatusMethodNotAllowed)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<30)
+		mr, err := r.MultipartReader() // en streaming: no copia el jar a un temporal antes de guardarlo
+		if err != nil {
+			http.Error(w, "petición inválida", http.StatusBadRequest)
+			return
+		}
+		n := 0
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if part.FormName() != "file" {
+				continue
+			}
+			if err := addMod(d, c, part.FileName(), part); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			n++
+		}
+		reply(w, map[string]any{"ok": true, "n": n})
+	}))
+	mux.HandleFunc("/api/mods/delete", guard(func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Name, File string }
+		if !readBody(w, r, &q) {
+			return
+		}
+		d, c, ok := srv(w, q.Name)
+		if !ok {
+			return
+		}
+		if c.ModsDir() == "" || !validJar(q.File) {
+			http.Error(w, "petición inválida", http.StatusBadRequest)
+			return
+		}
+		if err := os.Remove(filepath.Join(d, c.ModsDir(), q.File)); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		reply(w, map[string]any{"ok": true})
+	}))
+	mux.HandleFunc("/api/invites", guard(func(w http.ResponseWriter, r *http.Request) {
+		invMu.Lock()
+		defer invMu.Unlock()
+		reply(w, loadInvites())
+	}))
+	mux.HandleFunc("/api/invites/new", guard(func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Server, Label string }
+		if !readBody(w, r, &q) {
+			return
+		}
+		inv, err := createInvite(q.Server, q.Label)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		reply(w, inv)
+	}))
+	mux.HandleFunc("/api/invites/del", guard(func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ Code string }
+		if !readBody(w, r, &q) {
+			return
+		}
+		if err := deleteInvite(q.Code); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		reply(w, map[string]any{"ok": true})
+	}))
+	mux.HandleFunc("/api/quit", guard(func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]any{"ok": true})
+		go func() { time.Sleep(300 * time.Millisecond); os.Exit(0) }() // los servidores de Minecraft siguen corriendo
+	}))
+
+	openBrowser()
+	die(http.Serve(ln, mux))
+}
