@@ -6,24 +6,23 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
 type Config struct {
 	RAM     string `json:"ram"` // ej. 2G, 512M
 	Port    int    `json:"port"`
-	Offline bool   `json:"offline"`        // no premium: online-mode=false
-	Kind    string `json:"kind,omitempty"` // "" = vanilla, "paper" (plugins) o "fabric" (mods)
+	Offline bool   `json:"offline"`           // no premium: online-mode=false
+	Kind    string `json:"kind,omitempty"`    // "" = vanilla, "paper" (plugins) o "fabric" (mods)
+	Version string `json:"version,omitempty"` // vacía en servidores creados antes
 }
 
 // ModsDir es la carpeta donde este tipo de servidor carga mods o plugins ("" si no admite).
@@ -57,18 +56,10 @@ func die(err error) {
 	os.Exit(1)
 }
 
-func root() string {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return filepath.Join(d, "mcserv")
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		die(err)
-	}
-	return filepath.Join(home, ".local", "share", "mcserv")
-}
+func root() string { return filepath.Join(dataHome(), "mcserv") }
 
-func validName(n string) bool { return n != "" && !strings.ContainsAny(n, "/\\.") } // evita path traversal
+// validName evita salir de la carpeta de datos y los nombres que el sistema no admite.
+func validName(n string) bool { return n != "" && !strings.ContainsAny(n, "/\\.") && osValidName(n) }
 
 func dir(name string) string {
 	if !validName(name) {
@@ -111,14 +102,22 @@ func saveCfg(d string, c Config) {
 		die(err)
 	}
 	b, _ := json.MarshalIndent(c, "", "  ")
-	if err := os.WriteFile(filepath.Join(d, "mcserv.json"), b, 0o644); err != nil {
+	if err := writeAtomic(filepath.Join(d, "mcserv.json"), b, 0o644); err != nil {
 		die(err)
 	}
 	propsPath := filepath.Join(d, "server.properties")
 	props, _ := os.ReadFile(propsPath) // si no existe, el servidor lo completa en el primer arranque
-	if err := os.WriteFile(propsPath, []byte(setProp(setPort(string(props), c.Port), "online-mode", strconv.FormatBool(!c.Offline))), 0o644); err != nil {
+	if err := writeAtomic(propsPath, []byte(setProp(setPort(string(props), c.Port), "online-mode", strconv.FormatBool(!c.Offline))), 0o644); err != nil {
 		die(err)
 	}
+}
+
+// writeAtomic: un corte a mitad de escritura no deja el archivo vacío.
+func writeAtomic(path string, b []byte, mode os.FileMode) error {
+	if err := os.WriteFile(path+".tmp", b, mode); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 const manifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
@@ -248,22 +247,18 @@ func fetchFile(u, dest string) error {
 	if r.StatusCode != 200 {
 		return fmt.Errorf("%s: %s", u, r.Status)
 	}
-	f, err := os.Create(dest)
-	if err != nil {
+	if err := writeFile(dest+".part", r.Body); err != nil {
+		os.Remove(dest + ".part")
 		return err
 	}
-	if _, err := io.Copy(f, r.Body); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
+	return os.Rename(dest+".part", dest) // nunca queda un jar a medias
 }
 
 // download deja en dest el jar que se ejecuta con `java -jar` (vanilla, Paper o el lanzador de Fabric).
-func download(kind, version, dest string) error {
+func download(kind, version, dest string) (string, error) {
 	var m manifest
 	if err := fetchJSON(manifestURL, &m); err != nil {
-		return err
+		return "", err
 	}
 	if version == "" || version == "latest" {
 		version = m.Latest.Release
@@ -279,9 +274,9 @@ func download(kind, version, dest string) error {
 		u, err = vanillaURL(version, m)
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
-	return fetchFile(u, dest)
+	return version, fetchFile(u, dest)
 }
 
 func pidOf(d string) (int, bool) {
@@ -290,7 +285,10 @@ func pidOf(d string) (int, bool) {
 		return 0, false
 	}
 	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	return pid, err == nil && syscall.Kill(pid, 0) == nil
+	if err != nil {
+		return 0, false
+	}
+	return pid, alive(d, pid)
 }
 
 func usage() {
@@ -300,6 +298,8 @@ func usage() {
   mcserv start  <nombre>
   mcserv stop   <nombre>
   mcserv import <nombre> <carpeta-del-mundo | archivo.zip>
+  mcserv export <nombre> <destino.zip> [-data] [-logs] [-secrets]
+  mcserv import-server <nombre> <exportación.zip> [-version 1.21.4] -eula
   mcserv list
   mcserv ui     # interfaz gráfica en http://127.0.0.1:7878 (es lo que hace mcserv sin argumentos)
 `)
@@ -312,6 +312,10 @@ func main() {
 		return
 	}
 	cmd, args := os.Args[1], os.Args[2:]
+	if cmd == hostCmd {
+		host(args)
+		return
+	}
 	switch cmd {
 	case "list":
 		list()
@@ -338,7 +342,7 @@ func main() {
 		if *kind == "vanilla" {
 			*kind = ""
 		}
-		cfg := Config{*ram, *port, *offline, *kind}
+		cfg := Config{RAM: *ram, Port: *port, Offline: *offline, Kind: *kind}
 		if err := checkCfg(cfg); err != nil {
 			die(err)
 		}
@@ -354,11 +358,17 @@ func main() {
 		if err := os.WriteFile(filepath.Join(d, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
 			die(err)
 		}
+		unlock, err := lock(d)
+		if err != nil {
+			die(err)
+		}
+		defer unlock()
 		saveCfg(d, cfg)
-		if err := download(*kind, *version, filepath.Join(d, "server.jar")); err != nil {
+		if cfg.Version, err = download(*kind, *version, filepath.Join(d, "server.jar")); err != nil {
 			os.RemoveAll(d) // no dejar un servidor a medias que impida reintentar con el mismo nombre
 			die(err)
 		}
+		saveCfg(d, cfg)
 		fmt.Println("servidor creado")
 	case "set":
 		c := loadCfg(d)
@@ -376,6 +386,35 @@ func main() {
 		}
 		loadCfg(d) // falla si el servidor no existe
 		importWorld(d, flags[0])
+	case "export":
+		if len(flags) < 1 {
+			usage()
+		}
+		data := fs.Bool("data", false, "solo datos, sin server.jar ni librerías")
+		logs := fs.Bool("logs", false, "incluir registros")
+		secrets := fs.Bool("secrets", false, "incluir contraseñas, tokens y claves")
+		fs.Parse(flags[1:])
+		dest, _ := filepath.Abs(expandHome(flags[0]))
+		warn, err := exportServer(context.Background(), d, dest, exportOpts{true, true, true, true, *logs, true, !*data, *secrets}, func(int64, int64) {})
+		if err != nil {
+			die(err)
+		}
+		fmt.Println(strings.Join(append(warn, "exportado en "+dest), "\n"))
+	case "import-server":
+		if len(flags) < 1 {
+			usage()
+		}
+		version := fs.String("version", "", "versión si la exportación no la trae")
+		eula := fs.Bool("eula", false, "aceptas el EULA de Mojang")
+		fs.Parse(flags[1:])
+		if !*eula {
+			die(fmt.Errorf("debes aceptar el EULA con -eula"))
+		}
+		notes, err := importServer(name, flags[0], *version)
+		if err != nil {
+			die(err)
+		}
+		fmt.Println(strings.Join(append(notes, "servidor importado"), "\n"))
 	case "start":
 		start(d, loadCfg(d))
 	case "stop":
@@ -389,33 +428,29 @@ func start(d string, c Config) {
 	if _, up := pidOf(d); up {
 		die(fmt.Errorf("ya está corriendo"))
 	}
-	log, err := os.OpenFile(filepath.Join(d, "latest.out"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	unlock, err := lock(d)
 	if err != nil {
 		die(err)
 	}
-	// La consola del servidor es una tubería con nombre: java la lee como stdin y la UI le escribe comandos.
-	// Se abre en lectura y escritura para que java no vea fin de archivo cuando nadie escribe.
-	fifo := filepath.Join(d, "console.in")
-	os.Remove(fifo)
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		die(err)
+	defer unlock()
+	ln, err := net.Listen("tcp", ":"+strconv.Itoa(c.Port))
+	if err != nil {
+		die(fmt.Errorf("el puerto %d está ocupado: apaga lo que lo usa o cámbialo en Ajustes", c.Port))
 	}
-	in, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	ln.Close()
+	// un log por arranque (se conserva el anterior) para que no crezca sin límite
+	os.Rename(filepath.Join(d, "latest.out"), filepath.Join(d, "previous.out"))
+	if _, err := os.Stat(filepath.Join(d, "server.jar")); err != nil {
+		die(fmt.Errorf("falta server.jar"))
+	}
+	pid, err := launch(d, c)
 	if err != nil {
 		die(err)
 	}
-	defer in.Close()
-	p := exec.Command("java", "-Xms"+c.RAM, "-Xmx"+c.RAM, "-jar", "server.jar", "nogui")
-	p.Dir, p.Stdin, p.Stdout, p.Stderr = d, in, log, log
-	p.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // sigue vivo al cerrar la terminal
-	if err := p.Start(); err != nil {
-		die(err)
-	}
-	os.WriteFile(filepath.Join(d, "mcserv.pid"), []byte(strconv.Itoa(p.Process.Pid)), 0o644)
-	fmt.Printf("arrancado (pid %d, ram %s, puerto %d). log: %s/latest.out\n", p.Process.Pid, c.RAM, c.Port, d)
+	fmt.Printf("arrancado (pid %d, ram %s, puerto %d). log: %s\n", pid, c.RAM, c.Port, filepath.Join(d, "latest.out"))
 }
 
-// sendCmd escribe un comando en la consola del servidor (un servidor iniciado con una mcserv vieja no la tiene).
+// sendCmd escribe un comando en la consola del servidor.
 func sendCmd(d, line string) error {
 	line = strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(line))
 	if line == "" {
@@ -424,13 +459,7 @@ func sendCmd(d, line string) error {
 	if _, up := pidOf(d); !up {
 		return fmt.Errorf("el servidor está apagado")
 	}
-	f, err := os.OpenFile(filepath.Join(d, "console.in"), os.O_WRONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return fmt.Errorf("este servidor no tiene consola: apágalo y vuelve a encenderlo")
-	}
-	defer f.Close()
-	_, err = f.WriteString(line + "\n")
-	return err
+	return writeConsole(d, line)
 }
 
 func stop(d string) {
@@ -438,7 +467,14 @@ func stop(d string) {
 	if !up {
 		die(fmt.Errorf("no está corriendo"))
 	}
-	syscall.Kill(pid, syscall.SIGTERM) // el servidor guarda el mundo al recibir SIGTERM
+	unlock, err := lock(d)
+	if err != nil {
+		die(err)
+	}
+	defer unlock()
+	if err := requestStop(d, pid); err != nil { // el servidor guarda el mundo antes de salir
+		die(err)
+	}
 	for i := 0; i < 60; i++ {
 		time.Sleep(time.Second)
 		if _, up := pidOf(d); !up {
@@ -457,22 +493,25 @@ type row struct {
 	Port  int    `json:"port"`
 	Off   bool   `json:"offline"`
 	Kind  string `json:"kind"`
+	Ver   string `json:"version"`
+	RSS   int64  `json:"rss"`
+	CPU   int    `json:"cpu"`
 }
 
 func listRows() []row {
 	rows := []row{}
 	ents, _ := os.ReadDir(root())
 	for _, e := range ents {
+		if !validName(e.Name()) { // carpetas ocultas de una importación en curso
+			continue
+		}
 		d := filepath.Join(root(), e.Name())
 		c, err := tryCfg(d)
 		if err != nil {
 			continue
 		}
-		state := "detenido"
-		if _, up := pidOf(d); up {
-			state = "corriendo"
-		}
-		rows = append(rows, row{e.Name(), state, c.RAM, c.Port, c.Offline, c.Kind})
+		state, rss, cpu := status(d)
+		rows = append(rows, row{e.Name(), state, c.RAM, c.Port, c.Offline, c.Kind, c.Version, rss, int(cpu + .5)})
 	}
 	return rows
 }

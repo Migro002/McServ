@@ -14,47 +14,72 @@ import (
 // importWorld deja el mundo de src (carpeta o .zip) como d/world y apunta level-name a él.
 // Un mundo existente no se borra: se mueve a world.bak-<fecha>.
 func importWorld(d, src string) {
-	if _, up := pidOf(d); up {
-		die(fmt.Errorf("detén el servidor antes de importar"))
+	if err := tryImportWorld(d, src); err != nil {
+		die(err)
 	}
-	src = strings.TrimPrefix(src, "file://")
-	if strings.HasPrefix(src, "~/") {
+}
+
+func expandHome(p string) string {
+	p = strings.Trim(strings.TrimSpace(p), `"`) // «Copiar como ruta» de Windows la entrecomilla
+	p = strings.TrimPrefix(p, "file://")
+	if strings.HasPrefix(p, "~/") {
 		home, _ := os.UserHomeDir()
-		src = filepath.Join(home, src[2:])
+		p = filepath.Join(home, p[2:])
 	}
+	return p
+}
+
+// tryImportWorld devuelve el error en vez de salir, para que siempre se limpie el temporal.
+func tryImportWorld(d, src string) error {
+	if _, up := pidOf(d); up {
+		return fmt.Errorf("detén el servidor antes de importar")
+	}
+	unlock, err := lock(d)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	src = expandHome(src)
 	st, err := os.Stat(src)
 	if err != nil {
-		die(err)
+		return err
 	}
 	stage := filepath.Join(d, ".import-tmp")
 	os.RemoveAll(stage)
 	defer os.RemoveAll(stage)
 	if st.IsDir() {
-		copyTree(src, stage)
+		err = copyTree(src, stage)
 	} else {
-		unzip(src, stage)
+		err = unzip(src, stage)
+	}
+	if err != nil {
+		return err
 	}
 	w := findWorld(stage)
 	if w == "" {
-		die(fmt.Errorf("no encontré level.dat: ¿es un mundo de Minecraft Java?"))
+		return fmt.Errorf("no encontré level.dat: ¿es un mundo de Minecraft Java?")
 	}
-	dst := filepath.Join(d, "world")
+	dst, bak := filepath.Join(d, "world"), ""
 	if _, err := os.Stat(dst); err == nil {
-		bak := dst + ".bak-" + time.Now().Format("20060102-150405")
+		bak = dst + ".bak-" + time.Now().Format("20060102-150405")
 		if err := os.Rename(dst, bak); err != nil {
-			die(err)
+			return err
 		}
 		fmt.Println("mundo anterior guardado en", bak)
 	}
 	if err := os.Rename(w, dst); err != nil {
-		die(err)
+		if bak != "" {
+			os.Rename(bak, dst) // deshacer: el servidor conserva su mundo
+		}
+		return err
 	}
 	pp := filepath.Join(d, "server.properties")
 	props, _ := os.ReadFile(pp)
-	if err := os.WriteFile(pp, []byte(setProp(string(props), "level-name", "world")), 0o644); err != nil {
-		die(err)
+	if err := writeAtomic(pp, []byte(setProp(string(props), "level-name", "world")), 0o644); err != nil {
+		return err
 	}
 	fmt.Println("mundo importado")
+	return nil
 }
 
 // findWorld devuelve la carpeta con level.dat menos profunda (el zip puede traer una carpeta envolvente).
@@ -70,8 +95,8 @@ func findWorld(root string) (best string) {
 	return
 }
 
-func copyTree(src, dst string) {
-	err := filepath.WalkDir(src, func(p string, e fs.DirEntry, err error) error {
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -90,25 +115,22 @@ func copyTree(src, dst string) {
 		}
 		return nil // shortcut: ignora enlaces simbólicos, un mundo normal no los trae
 	})
-	if err != nil {
-		die(err)
-	}
 }
 
-func unzip(src, dst string) {
+func unzip(src, dst string) error {
 	z, err := zip.OpenReader(src)
 	if err != nil {
-		die(fmt.Errorf("no es una carpeta ni un .zip válido: %v", err))
+		return fmt.Errorf("no es una carpeta ni un .zip válido: %v", err)
 	}
 	defer z.Close()
 	for _, f := range z.File {
 		t := filepath.Join(dst, f.Name)
 		if !strings.HasPrefix(t, dst+string(os.PathSeparator)) { // zip-slip: nada fuera de dst
-			die(fmt.Errorf("zip con ruta peligrosa: %q", f.Name))
+			return fmt.Errorf("zip con ruta peligrosa: %q", f.Name)
 		}
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(t, 0o755); err != nil {
-				die(err)
+				return err
 			}
 			continue
 		}
@@ -117,14 +139,15 @@ func unzip(src, dst string) {
 		}
 		in, err := f.Open()
 		if err != nil {
-			die(err)
+			return err
 		}
 		err = writeFile(t, in)
 		in.Close()
 		if err != nil {
-			die(err)
+			return err
 		}
 	}
+	return nil
 }
 
 func writeFile(path string, r io.Reader) error {

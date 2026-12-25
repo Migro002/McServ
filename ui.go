@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -20,9 +21,6 @@ import (
 
 //go:embed index.html
 var page string
-
-//go:embed icon.svg
-var iconSVG string
 
 const uiAddr = "127.0.0.1:7878"
 
@@ -32,29 +30,6 @@ func runSelf(args ...string) (string, error) {
 	exe, _ := os.Executable()
 	out, err := exec.Command(exe, args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
-}
-
-func dataHome() string {
-	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
-		return d
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".local", "share")
-}
-
-// installLauncher deja mcserv en el menú de aplicaciones, con icono, para abrirla con un clic.
-func installLauncher(exe, data string) error {
-	icon := filepath.Join(data, "icons", "hicolor", "scalable", "apps", "mcserv.svg")
-	entry := filepath.Join(data, "applications", "mcserv.desktop")
-	for _, p := range []string{icon, entry} {
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return err
-		}
-	}
-	if err := os.WriteFile(icon, []byte(iconSVG), 0o644); err != nil {
-		return err
-	}
-	return os.WriteFile(entry, []byte(fmt.Sprintf("[Desktop Entry]\nType=Application\nName=mcserv\nComment=Servidores de Minecraft\nExec=%q ui\nIcon=%s\nTerminal=false\nCategories=Game;\n", exe, icon)), 0o755)
 }
 
 func lanIP() string {
@@ -127,8 +102,6 @@ func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-func openBrowser() { exec.Command("xdg-open", "http://"+uiAddr).Start() } // sin xdg-open basta abrir la URL a mano
-
 func ui() {
 	ln, err := net.Listen("tcp", uiAddr)
 	if err != nil { // ya hay una mcserv abierta: solo mostrarla
@@ -136,9 +109,10 @@ func ui() {
 		return
 	}
 	if exe, err := os.Executable(); err == nil && !strings.HasPrefix(exe, os.TempDir()) { // no registrar un `go run`
-		installLauncher(exe, dataHome())
+		go installLauncher(exe, dataHome()) // en Windows tarda: no frenar el arranque
 	}
 	go watch()
+	cleanStale()
 	startGuest()
 
 	b := make([]byte, 16)
@@ -170,28 +144,34 @@ func ui() {
 	})
 	mux.HandleFunc("/api/list", guard(func(w http.ResponseWriter, r *http.Request) { reply(w, listRows()) }))
 	mux.HandleFunc("/api/info", guard(func(w http.ResponseWriter, r *http.Request) {
-		reply(w, map[string]any{"ip": lanIP(), "guestPort": guestPort, "guestErr": guestErr, "root": root()})
+		reply(w, map[string]any{"ip": lanIP(), "os": runtime.GOOS, "memory": totalMemory(), "guestPort": guestPort, "guestErr": guestErr, "root": root()})
 	}))
 	mux.HandleFunc("/api/versions", guard(func(w http.ResponseWriter, r *http.Request) {
-		var m manifest
-		if err := fetchJSON(manifestURL, &m); err != nil {
+		ids, err := cachedVersions()
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-		reply(w, releaseIDs(m))
+		reply(w, ids)
 	}))
 	mux.HandleFunc("/api/log", guard(func(w http.ResponseWriter, r *http.Request) {
 		d, _, ok := srv(w, r.URL.Query().Get("name"))
 		if !ok {
 			return
 		}
-		b, _ := os.ReadFile(filepath.Join(d, "latest.out"))
-		if len(b) > 32768 {
-			b = b[len(b)-32768:]
+		from, err := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+		if err != nil {
+			from = -1
 		}
+		id, _ := strconv.ParseUint(r.URL.Query().Get("id"), 10, 64)
+		b, next, newID, reset := logChunk(filepath.Join(d, "latest.out"), from, id)
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Log-Pos", strconv.FormatInt(next, 10))
+		w.Header().Set("X-Log-Id", strconv.FormatUint(newID, 10))
+		w.Header().Set("X-Log-Reset", strconv.FormatBool(reset))
 		w.Write(b)
 	}))
+	extraRoutes(mux, guard, reply)
 	mux.HandleFunc("/api/run", guard(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Cmd, Name, RAM, Version, Path, Kind string
@@ -211,6 +191,15 @@ func ui() {
 		case "start", "stop":
 		case "set":
 			args = append(args, "-ram", q.RAM, "-port", port, "-offline="+strconv.FormatBool(q.Offline))
+		case "import-server":
+			if q.Path == "" {
+				http.Error(w, "falta la ruta", http.StatusBadRequest)
+				return
+			}
+			args = append(args, q.Path, "-version", q.Version)
+			if q.Eula {
+				args = append(args, "-eula")
+			}
 		case "import":
 			if q.Path == "" {
 				http.Error(w, "falta la ruta", http.StatusBadRequest)
@@ -359,7 +348,7 @@ func ui() {
 	}))
 	mux.HandleFunc("/api/quit", guard(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"ok": true})
-		go func() { time.Sleep(300 * time.Millisecond); os.Exit(0) }() // los servidores de Minecraft siguen corriendo
+		go func() { cancelExports(); time.Sleep(300 * time.Millisecond); os.Exit(0) }() // los servidores de Minecraft siguen corriendo
 	}))
 
 	openBrowser()

@@ -259,7 +259,11 @@ func restore(d, name, file string) error {
 	return os.Rename(dst+".tmp", dst)
 }
 
-var offs = map[string]int64{} // posición leída de cada latest.out; solo la toca el vigilante
+// posición y archivo leídos de cada latest.out; solo los toca el vigilante
+var (
+	offs   = map[string]int64{}
+	logIDs = map[string]os.FileInfo{}
+)
 
 // feed lee lo nuevo del log de un servidor y lo procesa.
 func feed(d, name string) {
@@ -273,12 +277,16 @@ func feed(d, name string) {
 		return
 	}
 	off := offs[name]
-	if st.Size() < off {
+	if old := logIDs[name]; st.Size() < off || old != nil && !os.SameFile(old, st) {
 		off = 0
 	}
 	f.Seek(off, io.SeekStart)
-	b, _ := io.ReadAll(f)
+	logIDs[name] = st
+	b, _ := io.ReadAll(io.LimitReader(f, 1<<20))
 	n := bytes.LastIndexByte(b, '\n') + 1 // una línea a medias se lee en el siguiente ciclo
+	if n == 0 && len(b) == 1<<20 {
+		n = len(b) // una línea absurda no debe atascar la lectura
+	}
 	offs[name] = off + int64(n)
 	if n == 0 {
 		return
@@ -312,25 +320,53 @@ func markOffline(d string) {
 	}
 }
 
-// watch corre mientras la interfaz está abierta; sin ella no hay lista de jugadores ni copias.
-func watch() {
-	for _, r := range listRows() { // empezar por el final: lo anterior ya pasó
-		if st, err := os.Stat(filepath.Join(root(), r.Name, "latest.out")); err == nil {
-			offs[r.Name] = st.Size()
+func serverNames() (names []string) {
+	ents, _ := os.ReadDir(root())
+	for _, e := range ents {
+		if !validName(e.Name()) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root(), e.Name(), "mcserv.json")); err == nil {
+			names = append(names, e.Name())
 		}
 	}
-	for n := 0; ; n++ {
-		time.Sleep(time.Second)
-		for _, r := range listRows() {
-			d := filepath.Join(root(), r.Name)
-			if r.State == "corriendo" {
-				feed(d, r.Name)
-			} else if n%5 == 0 {
+	return
+}
+
+// watch corre mientras la interfaz está abierta; sin ella no hay lista de jugadores ni copias.
+// Solo lee logs de servidores encendidos, y con todos apagados despierta cada 5 s.
+func watch() {
+	for _, name := range serverNames() { // empezar por el final: lo anterior ya pasó
+		if st, err := os.Stat(filepath.Join(root(), name, "latest.out")); err == nil {
+			offs[name], logIDs[name] = st.Size(), st
+		}
+	}
+	was := map[string]bool{}
+	var swept time.Time
+	for {
+		busy, doSweep := false, time.Since(swept) >= 30*time.Second
+		for _, name := range serverNames() {
+			d := filepath.Join(root(), name)
+			_, up := pidOf(d)
+			before, known := was[name]
+			if up || before {
+				feed(d, name) // también una última vez al apagarse
+			}
+			if !up && (before || !known) {
 				markOffline(d)
 			}
-			if n%30 == 0 {
+			if doSweep {
 				sweep(d, time.Now())
 			}
+			was[name], busy = up, busy || up
+		}
+		if doSweep {
+			swept = time.Now()
+		}
+		if busy {
+			time.Sleep(time.Second)
+		} else {
+			time.Sleep(5 * time.Second)
 		}
 	}
 }
