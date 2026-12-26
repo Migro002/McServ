@@ -160,6 +160,9 @@ func TestRedactNumericPasswords(t *testing.T) {
 	if got := string(redact("a.yml", []byte(in))); got != want {
 		t.Errorf("%q", got)
 	}
+	if got := string(redact("a.json", []byte(`{"n":1,"db":{"password":"a\"b","x":"y"},"apiKey" : "k"}`))); got != `{"n":1,"db":{"password":"","x":"y"},"apiKey" : ""}` {
+		t.Errorf("json en una línea: %s", got)
+	}
 	if got := string(redact("a.json", []byte("  \"password\": 1234,\n"))); got != "  \"password\": \"\",\n" {
 		t.Errorf("%q", got)
 	}

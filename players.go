@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -24,17 +25,20 @@ const (
 
 var (
 	// vanilla y Fabric: "[12:00:00] [Server thread/INFO]: msg"; Paper: "[12:00:00 INFO]: msg"
-	infoRe  = regexp.MustCompile(`^\[\d\d:\d\d:\d\d(?: INFO|\] \[[^\]/]*/INFO)\]: (.*)$`)
-	ansiRe  = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
-	uuidRe  = regexp.MustCompile(`^UUID of player (\w{1,16}) is ([0-9a-f-]{36})$`)
-	joinRe  = regexp.MustCompile(`^(\w{1,16}) joined the game$`)
-	leaveRe = regexp.MustCompile(`^(\w{1,16}) left the game$`)
+	infoRe    = regexp.MustCompile(`^\[(?:\d\d[^\s\]]{3,6}\d{4} )?\d\d:\d\d:\d\d(?:\.\d+)?(?: INFO\]|\] \[[^\]/]*/INFO\](?: \[[^\]]*\])?): (.*)$`) // Forge y NeoForge añaden la fecha y quién escribe
+	bedInfoRe = regexp.MustCompile(`^(?:NO LOG FILE! - )?\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d:\d+ INFO\] (.*)$`)
+	ansiRe    = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+	colorRe   = regexp.MustCompile(`[§?\x{FFFD}][0-9a-fk-or]`) // Forge viejo deja los colores; Java 8 puede escribir § como ?
+	uuidRe    = regexp.MustCompile(`^UUID of player (\.?\w{1,16}) is ([0-9a-f-]{36})$`)
+	floodRe   = regexp.MustCompile(`^(?:\[floodgate\] )?Floodgate player (?:who is )?logged in as (\.\w{1,16}) (?:joined \(UUID: )?([0-9a-f-]{36})`)
+	joinRe    = regexp.MustCompile(`^(\.?\w{1,16}) joined the game$`)
+	leaveRe   = regexp.MustCompile(`^(\.?\w{1,16}) left the game$`)
 	// shortcut: la muerte se detecta como "línea que empieza con un jugador conectado" menos los mensajes
 	// conocidos que no son muertes; un mensaje raro de un plugin solo causa una copia de más.
-	deathRe  = regexp.MustCompile(`^(\w{1,16}) (.+)$`)
+	deathRe  = regexp.MustCompile(`^(\.?\w{1,16}) (.+)$`)
 	notDeath = regexp.MustCompile(`^(lost connection|has |moved |issued server command|was kicked|joined|left)`)
 	backupRe = regexp.MustCompile(`^\d{8}-\d{6}-(join|death|leave)\.dat$`)
-	playerRe = regexp.MustCompile(`^\w{1,16}$`)
+	playerRe = regexp.MustCompile(`^\.?\w{1,16}$`) // Floodgate pone un punto a los de Bedrock
 	uuidOnly = regexp.MustCompile(`^[0-9a-f-]{36}$`)
 )
 
@@ -75,16 +79,32 @@ func savePlayers(d string, m map[string]Player) {
 	}
 }
 
-type ev struct{ Kind, Name, UUID string }
+type ev struct{ Kind, Name, UUID string } // UUID: en Bedrock, el xuid
+
+// infoMsg devuelve el mensaje de una línea INFO ("" si no lo es). El chat siempre empieza por otra cosa
+// ("<Steve> …"), así que mirar cómo empieza el mensaje evita que un jugador finja avisos del servidor.
+func infoMsg(line string) string {
+	line = ansiRe.ReplaceAllString(strings.TrimSpace(line), "")
+	if m := bedInfoRe.FindStringSubmatch(line); m != nil {
+		return m[1]
+	}
+	m := infoRe.FindStringSubmatch(line)
+	if m == nil {
+		return ""
+	}
+	return strings.TrimPrefix(colorRe.ReplaceAllString(m[1], ""), "System chat: ") // lo antepone Minecraft 26.4
+}
 
 // parseEvent interpreta una línea del log. online dice si un nombre es un jugador conectado.
 func parseEvent(line string, online func(string) bool) ev {
-	m := infoRe.FindStringSubmatch(ansiRe.ReplaceAllString(strings.TrimSpace(line), ""))
-	if m == nil {
-		return ev{}
+	msg := infoMsg(line)
+	if e, ok := bedrockEvent(msg); ok {
+		return e
 	}
-	msg := m[1]
 	if g := uuidRe.FindStringSubmatch(msg); g != nil {
+		return ev{"uuid", g[1], g[2]}
+	}
+	if g := floodRe.FindStringSubmatch(msg); g != nil {
 		return ev{"uuid", g[1], g[2]}
 	}
 	if g := joinRe.FindStringSubmatch(msg); g != nil {
@@ -118,13 +138,14 @@ func apply(d string, ps map[string]Player, line string) bool {
 		return false
 	}
 	p := ps[e.Name]
-	if e.Kind != "uuid" && p.UUID == "" {
+	if e.UUID != "" {
+		p.UUID = e.UUID
+	} else if p.UUID == "" {
 		p.UUID = cachedUUID(d, e.Name)
 	}
 	changed := true
 	switch e.Kind {
 	case "uuid":
-		p.UUID = e.UUID
 	case "join":
 		p.Online, p.Last = true, time.Now()
 		snapshot(d, e.Name, p.UUID, "join")
@@ -228,7 +249,7 @@ func playerRows(d string, up bool) []playerRow {
 	playersMu.Unlock()
 	rows := []playerRow{}
 	for name, p := range ps {
-		if !p.Last.IsZero() && playerRe.MatchString(name) { // sin Last = intentó entrar pero nunca lo logró
+		if !p.Last.IsZero() && gamertagRe.MatchString(name) { // sin Last = intentó entrar pero nunca lo logró
 			rows = append(rows, playerRow{name, p.Online && up, p.Last, backups(d, name)})
 		}
 	}
@@ -313,6 +334,62 @@ func feed(d, name string) {
 	}
 }
 
+// catchUp lee entero el log de un servidor que ya estaba encendido al abrir mcserv, para saber quién está
+// dentro de verdad. Sin copias de inventario: esos momentos ya pasaron.
+func catchUp(d, name string) {
+	f, err := os.Open(filepath.Join(d, "latest.out"))
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return
+	}
+	playersMu.Lock()
+	defer playersMu.Unlock()
+	was, ps := loadPlayers(d), loadPlayers(d)
+	for n, p := range ps {
+		p.Online = false
+		ps[n] = p
+	}
+	var off int64
+	for r := bufio.NewReader(f); ; {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			break // una línea a medias la lee feed
+		}
+		off += int64(len(line))
+		e := parseEvent(line, func(string) bool { return false })
+		if e.Kind == "" {
+			continue
+		}
+		p := ps[e.Name]
+		if e.UUID != "" {
+			p.UUID = e.UUID
+		}
+		switch e.Kind {
+		case "join", "leave":
+			p.Online = e.Kind == "join"
+			if p.UUID == "" {
+				p.UUID = cachedUUID(d, e.Name)
+			}
+			if p.Last.IsZero() {
+				p.Last = time.Now()
+			}
+		}
+		ps[e.Name] = p
+	}
+	for n, p := range ps {
+		if p.Online != was[n].Online {
+			p.Last = time.Now() // la hora exacta no se sabe: fue con mcserv cerrado
+			ps[n] = p
+		}
+	}
+	savePlayers(d, ps)
+	offs[name], logIDs[name] = off, st
+}
+
 // markOffline: si el servidor se apagó (o cayó), nadie sigue conectado.
 func markOffline(d string) {
 	playersMu.Lock()
@@ -345,8 +422,11 @@ func serverNames() (names []string) {
 // watch corre mientras la interfaz está abierta; sin ella no hay lista de jugadores ni copias.
 // Solo lee logs de servidores encendidos, y con todos apagados despierta cada 5 s.
 func watch() {
-	for _, name := range serverNames() { // empezar por el final: lo anterior ya pasó
-		if st, err := os.Stat(filepath.Join(root(), name, "latest.out")); err == nil {
+	for _, name := range serverNames() {
+		d := filepath.Join(root(), name)
+		if _, up := pidOf(d); up {
+			catchUp(d, name)
+		} else if st, err := os.Stat(filepath.Join(d, "latest.out")); err == nil { // apagado: lo anterior ya pasó
 			offs[name], logIDs[name] = st.Size(), st
 		}
 	}

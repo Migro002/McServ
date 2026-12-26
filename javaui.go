@@ -24,7 +24,7 @@ func javaRoutes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFun
 		for _, n := range serverNames() {
 			d := filepath.Join(root(), n)
 			c, err := tryCfg(d)
-			if err != nil {
+			if err != nil || c.Kind == bedrock {
 				continue
 			}
 			s := javaNeed{Name: n, Need: requiredFor(d, c), Pinned: c.JavaPath}

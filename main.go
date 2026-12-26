@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -22,23 +24,21 @@ type Config struct {
 	RAM     string `json:"ram"` // ej. 2G, 512M
 	Port    int    `json:"port"`
 	Offline bool   `json:"offline"`           // no premium: online-mode=false
-	Kind    string `json:"kind,omitempty"`    // "" = vanilla, "paper" (plugins) o "fabric" (mods)
+	Kind    string `json:"kind,omitempty"`    // "" = vanilla o una clave de kinds
 	Version string `json:"version,omitempty"` // vacía en servidores creados antes
+	Loader  string `json:"loader,omitempty"`  // versión de Forge, NeoForge o Quilt (y de Fabric si la fijó un modpack)
 	Java    int    `json:"java,omitempty"`    // Java mínimo según Mojang; 0 = deducir de la versión
 	// JavaPath vacío = automático
 	JavaPath string `json:"javaPath,omitempty"`
+	Gaming   bool   `json:"gaming,omitempty"`   // «Juego en este PC»
+	IdleStop int    `json:"idleStop,omitempty"` // minutos sin jugadores hasta apagarlo; 0 = nunca
+	Geyser   int    `json:"geyser,omitempty"`   // puerto para jugadores de Bedrock; 0 = mcserv no ha puesto Geyser
+	// Before: lo que había en server.properties antes de activar Gaming
+	Before map[string]string `json:"before,omitempty"`
 }
 
 // ModsDir es la carpeta donde este tipo de servidor carga mods o plugins ("" si no admite).
-func (c Config) ModsDir() string {
-	switch c.Kind {
-	case "paper":
-		return "plugins"
-	case "fabric":
-		return "mods"
-	}
-	return ""
-}
+func (c Config) ModsDir() string { return kinds[c.Kind].dir }
 
 var ramRe = regexp.MustCompile(`^[1-9][0-9]*[MG]$`)
 
@@ -49,6 +49,9 @@ func setProp(props, key, val string) string {
 	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `=.*$`)
 	if re.MatchString(props) {
 		return re.ReplaceAllLiteralString(props, line)
+	}
+	if props != "" && !strings.HasSuffix(props, "\n") { // editado a mano sin salto final
+		props += "\n"
 	}
 	return props + line + "\n"
 }
@@ -77,7 +80,18 @@ func tryCfg(d string) (c Config, err error) {
 	if err != nil {
 		return c, fmt.Errorf("el servidor no existe (%v)", err)
 	}
-	return c, json.Unmarshal(b, &c)
+	if err := json.Unmarshal(b, &c); err != nil {
+		return c, err
+	}
+	// si se cambiaron a mano, manda server.properties: es lo que usará Minecraft
+	_, ps := readProps(d, c)
+	if n, err := strconv.Atoi(propValue(ps, "server-port", "")); err == nil && n > 0 && n <= 65535 {
+		c.Port = n
+	}
+	if v := propValue(ps, "online-mode", ""); v == "true" || v == "false" {
+		c.Offline = v == "false"
+	}
+	return c, nil
 }
 
 func loadCfg(d string) Config {
@@ -95,8 +109,17 @@ func checkCfg(c Config) error {
 	if c.Port < 1 || c.Port > 65535 {
 		return fmt.Errorf("puerto inválido: %d", c.Port)
 	}
-	if c.Kind != "" && c.Kind != "paper" && c.Kind != "fabric" {
-		return fmt.Errorf("tipo inválido %q (vanilla, paper o fabric)", c.Kind)
+	if c.Geyser < 0 || c.Geyser > 65535 || c.Geyser == c.Port {
+		return fmt.Errorf("puerto para Bedrock inválido: %d", c.Geyser)
+	}
+	if c.IdleStop < 0 || c.IdleStop > 1440 {
+		return fmt.Errorf("los minutos sin jugadores van de 0 a 1440")
+	}
+	if _, ok := kinds[c.Kind]; !ok {
+		return fmt.Errorf("tipo inválido %q (vanilla, paper, purpur, fabric, quilt, forge, neoforge o bedrock)", c.Kind)
+	}
+	if c.Loader != "" && !loaderRe.MatchString(c.Loader) {
+		return fmt.Errorf("versión de cargador inválida %q", c.Loader)
 	}
 	return nil
 }
@@ -107,17 +130,26 @@ func writeCfg(d string, c Config) error {
 }
 
 func saveCfg(d string, c Config) {
-	if err := checkCfg(c); err != nil {
+	if err := trySaveCfg(d, c); err != nil {
 		die(err)
 	}
+}
+
+// trySaveCfg devuelve el error en vez de salir: lo usan las tareas que corren dentro de la interfaz.
+func trySaveCfg(d string, c Config) error {
+	if err := checkCfg(c); err != nil {
+		return err
+	}
 	if err := writeCfg(d, c); err != nil {
-		die(err)
+		return err
 	}
 	propsPath := filepath.Join(d, "server.properties")
 	props, _ := os.ReadFile(propsPath) // si no existe, el servidor lo completa en el primer arranque
-	if err := writeAtomic(propsPath, []byte(setProp(setPort(string(props), c.Port), "online-mode", strconv.FormatBool(!c.Offline))), 0o644); err != nil {
-		die(err)
+	out := setProp(setPort(string(props), c.Port), "online-mode", strconv.FormatBool(!c.Offline))
+	if c.Kind == bedrock {
+		out = bedrockProps(out, c)
 	}
+	return writeAtomic(propsPath, []byte(out), 0o644)
 }
 
 // writeAtomic: un corte a mitad de escritura no deja el archivo vacío.
@@ -128,7 +160,7 @@ func writeAtomic(path string, b []byte, mode os.FileMode) error {
 	return os.Rename(path+".tmp", path)
 }
 
-const manifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+var manifestURL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
 
 type manifest struct {
 	Latest   struct{ Release string }
@@ -139,7 +171,7 @@ const userAgent = "mcserv/" + appVersion + " (local Minecraft server manager)"
 
 // appVersion es el único sitio donde se cambia la versión: sale en el panel, en `mcserv version`
 // y, con publicar.sh, en los nombres de los archivos. Es la misma que la etiqueta de GitHub.
-const appVersion = "v0.2.0-beta.2"
+const appVersion = "v0.2.0-beta.3"
 
 // Paper exige un User-Agent que identifique a la aplicación.
 func httpGet(ctx context.Context, u string) (*http.Response, error) {
@@ -223,7 +255,8 @@ func paperURL(version string) (string, error) {
 	return "", fmt.Errorf("Paper aún no tiene una build estable para %s; prueba con otra versión", version)
 }
 
-func fabricURL(version string) (string, error) {
+// fabricURL usa la versión del cargador pedida o, si es "", la última estable.
+func fabricURL(version, want string) (string, error) {
 	var loaders []struct {
 		Loader struct {
 			Version string
@@ -247,6 +280,9 @@ func fabricURL(version string) (string, error) {
 			break
 		}
 	}
+	if want != "" {
+		loader = url.PathEscape(want)
+	}
 	for _, i := range installers {
 		if i.Stable {
 			installer = i.Version
@@ -256,8 +292,18 @@ func fabricURL(version string) (string, error) {
 	return fmt.Sprintf("%s/versions/loader/%s/%s/%s/server/jar", fabricMeta, url.PathEscape(version), loader, installer), nil
 }
 
-func fetchFile(u, dest string) error {
-	r, err := httpGet(context.Background(), u) // la descarga del jar puede tardar: sin límite total
+func fetchFile(u, dest string) (err error) {
+	// puede tardar, así que no hay límite total, pero sí si pasa un minuto sin recibir nada
+	ctx, cancel := context.WithCancelCause(context.Background())
+	defer cancel(nil)
+	stalled := time.AfterFunc(time.Minute, func() { cancel(errors.New("la descarga se quedó parada: revisa tu conexión y reinténtalo")) })
+	defer stalled.Stop()
+	defer func() {
+		if c := context.Cause(ctx); err != nil && c != nil {
+			err = c
+		}
+	}()
+	r, err := httpGet(ctx, u)
 	if err != nil {
 		return err
 	}
@@ -265,36 +311,11 @@ func fetchFile(u, dest string) error {
 	if r.StatusCode != 200 {
 		return fmt.Errorf("%s: %s", u, r.Status)
 	}
-	if err := writeFile(dest+".part", r.Body); err != nil {
+	if err := writeFile(dest+".part", ctxReader{ctx, r.Body, func(int64) { stalled.Reset(time.Minute) }}); err != nil {
 		os.Remove(dest + ".part")
 		return err
 	}
 	return os.Rename(dest+".part", dest) // nunca queda un jar a medias
-}
-
-// download deja en dest el jar que se ejecuta con `java -jar` (vanilla, Paper o el lanzador de Fabric).
-func download(kind, version, dest string) (string, int, error) {
-	var m manifest
-	if err := fetchJSON(manifestURL, &m); err != nil {
-		return "", 0, err
-	}
-	if version == "" || version == "latest" {
-		version = m.Latest.Release
-	}
-	var u string
-	var err error
-	switch kind {
-	case "paper":
-		u, err = paperURL(version)
-	case "fabric":
-		u, err = fabricURL(version)
-	default:
-		u, err = vanillaURL(version, m)
-	}
-	if err != nil {
-		return "", 0, err
-	}
-	return version, mojangJava(m, version), fetchFile(u, dest)
 }
 
 // mojangJava: si no responde, 0 y se deduce de la versión al arrancar.
@@ -323,10 +344,13 @@ func pidOf(d string) (int, bool) {
 
 func usage() {
 	fmt.Fprint(os.Stderr, `uso:
-  mcserv create <nombre> [-kind vanilla|paper|fabric] [-version latest] [-ram 2G] [-port 25565] [-offline] -eula
-  mcserv set    <nombre> [-ram 4G] [-port 25566] [-offline=true|false]
+  mcserv create <nombre> [-kind vanilla|paper|purpur|fabric|quilt|forge|neoforge|bedrock] [-version latest] [-ram 2G] [-port 25565] [-offline]
+                [-seed 123] [-world default|flat|largebiomes|amplified] [-structures=false] [-hardcore] -eula
+  mcserv set    <nombre> [-ram 4G] [-port 25566] [-offline=true|false] [-gaming=true|false] [-idle-stop 15]
+  mcserv update <nombre>    # Bedrock: pone la última versión
   mcserv start  <nombre>
   mcserv stop   <nombre>
+  mcserv restart <nombre>
   mcserv import <nombre> <carpeta-del-mundo | archivo.zip>
   mcserv export <nombre> <destino.zip> [-data] [-logs] [-secrets]
   mcserv import-server <nombre> <exportación.zip> [-version 1.21.4] -eula
@@ -366,11 +390,15 @@ func main() {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	switch cmd {
 	case "create":
-		kind := fs.String("kind", "vanilla", "vanilla, paper (plugins) o fabric (mods)")
+		kind := fs.String("kind", "vanilla", "tipo de servidor")
 		version := fs.String("version", "latest", "versión de Minecraft")
 		ram := fs.String("ram", "2G", "RAM máxima")
 		port := fs.Int("port", 25565, "puerto")
 		offline := fs.Bool("offline", false, "modo no premium: entra cualquiera, sin cuenta oficial")
+		seed := fs.String("seed", "", "semilla del mundo")
+		world := fs.String("world", "default", "tipo de mundo: default, flat, largebiomes o amplified")
+		structures := fs.Bool("structures", true, "generar estructuras")
+		hardcore := fs.Bool("hardcore", false, "una sola vida")
 		eula := fs.Bool("eula", false, "aceptas el EULA de Mojang (https://aka.ms/MinecraftEULA)")
 		fs.Parse(flags)
 		if *kind == "vanilla" {
@@ -383,34 +411,29 @@ func main() {
 		if !*eula {
 			die(fmt.Errorf("debes aceptar el EULA con -eula"))
 		}
-		if _, err := os.Stat(d); err == nil {
-			die(fmt.Errorf("ya existe %s", d))
+		vals := map[string]string{"level-seed": *seed}
+		if cfg.Kind != bedrock {
+			vals["level-type"], vals["generate-structures"], vals["hardcore"] = *world, strconv.FormatBool(*structures), strconv.FormatBool(*hardcore)
 		}
-		if err := os.MkdirAll(d, 0o755); err != nil {
+		if err := createServer(d, cfg, *version, vals); err != nil {
 			die(err)
 		}
-		if err := os.WriteFile(filepath.Join(d, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
-			die(err)
-		}
-		unlock, err := lock(d)
-		if err != nil {
-			die(err)
-		}
-		defer unlock()
-		saveCfg(d, cfg)
-		if cfg.Version, cfg.Java, err = download(*kind, *version, filepath.Join(d, "server.jar")); err != nil {
-			unlock()        // Windows no borra un archivo abierto
-			os.RemoveAll(d) // no dejar un servidor a medias que impida reintentar con el mismo nombre
-			die(err)
-		}
-		saveCfg(d, cfg)
 		fmt.Println("servidor creado")
 	case "set":
 		c := loadCfg(d)
 		fs.StringVar(&c.RAM, "ram", c.RAM, "RAM máxima")
 		fs.IntVar(&c.Port, "port", c.Port, "puerto")
 		fs.BoolVar(&c.Offline, "offline", c.Offline, "modo no premium (-offline=false para volver a premium)")
+		gaming := fs.Bool("gaming", c.Gaming, "juegas en este mismo PC: el servidor gasta menos")
+		fs.IntVar(&c.IdleStop, "idle-stop", c.IdleStop, "apagar tras estos minutos sin jugadores (0 = nunca; con mcserv abierto)")
+		fs.IntVar(&c.Geyser, "geyser", c.Geyser, "puerto para jugadores de Bedrock, si tiene Geyser")
 		fs.Parse(flags)
+		if err := checkCfg(c); err != nil {
+			die(err)
+		}
+		if err := setGaming(d, &c, *gaming); err != nil {
+			die(err)
+		}
 		saveCfg(d, c)
 		if _, up := pidOf(d); up {
 			fmt.Println("aviso: reinicia el servidor para aplicar los cambios")
@@ -450,6 +473,15 @@ func main() {
 			die(err)
 		}
 		fmt.Println(strings.Join(append(notes, "servidor importado"), "\n"))
+	case "restart":
+		stop(d)
+		start(d, loadCfg(d)) // se relee: pudo cambiar mientras se apagaba
+	case "update":
+		msg, err := updateBedrock(d)
+		if err != nil {
+			die(err)
+		}
+		fmt.Println(msg)
 	case "start":
 		start(d, loadCfg(d))
 	case "stop":
@@ -457,6 +489,44 @@ func main() {
 	default:
 		usage()
 	}
+}
+
+func createServer(d string, c Config, version string, vals map[string]string) error {
+	return stageServer(d, func(stage string) error {
+		if err := install(context.Background(), stage, &c, version); err != nil {
+			return err
+		}
+		if err := trySaveCfg(stage, c); err != nil {
+			return err
+		}
+		return applySettings(stage, c, vals)
+	})
+}
+
+// stageServer prepara el servidor d en una carpeta oculta y la pone en su sitio al final: si se corta (se cierra
+// mcserv, se apaga el PC) no queda un servidor a medias ocupando el nombre, y cleanStale borra los restos.
+func stageServer(d string, fill func(stage string) error) error {
+	if _, err := os.Lstat(d); err == nil {
+		return fmt.Errorf("ya existe un servidor llamado %s", filepath.Base(d))
+	}
+	if err := os.MkdirAll(root(), 0o755); err != nil {
+		return err
+	}
+	stage, err := os.MkdirTemp(root(), ".import-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stage)
+	if err := fill(stage); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(stage, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
+		return err
+	}
+	if err := os.Chmod(stage, 0o755); err != nil {
+		return err
+	}
+	return os.Rename(stage, d)
 }
 
 func start(d string, c Config) {
@@ -468,32 +538,50 @@ func start(d string, c Config) {
 		die(err)
 	}
 	defer unlock()
-	ln, err := net.Listen("tcp", ":"+strconv.Itoa(c.Port))
-	if err != nil {
-		die(fmt.Errorf("el puerto %d está ocupado: apaga lo que lo usa o cámbialo en Ajustes", c.Port))
-	}
-	ln.Close()
-	if _, err := os.Stat(filepath.Join(d, "server.jar")); err != nil {
-		die(fmt.Errorf("falta server.jar"))
-	}
-	java, err := javaFor(d, c)
+	run, err := runArgs(d, c)
 	if err != nil {
 		die(err)
 	}
-	args, err := log4jArgs(d, c) // antes de rotar latest.out: de ahí puede salir la versión
-	if err != nil {
-		die(err)
+	var exe string
+	var args []string
+	if c.Kind == bedrock {
+		exe, err = prepareBedrock(d, c)
+	} else {
+		exe, args, err = prepareJava(d, c, run)
 	}
-	if err := writeAtomic(filepath.Join(d, "mcserv.javapath"), []byte(java), 0o644); err != nil {
+	if err != nil {
 		die(err)
 	}
 	// un log por arranque (se conserva el anterior) para que no crezca sin límite
 	os.Rename(filepath.Join(d, "latest.out"), filepath.Join(d, "previous.out"))
-	pid, err := launch(d, c, java, args)
+	pid, err := launch(d, exe, args, c.Gaming)
 	if err != nil {
 		die(err)
 	}
 	fmt.Printf("arrancado (pid %d, ram %s, puerto %d). log: %s\n", pid, c.RAM, c.Port, filepath.Join(d, "latest.out"))
+}
+
+// prepareJava comprueba el puerto y reúne las opciones de java; run dice qué se ejecuta.
+func prepareJava(d string, c Config, run []string) (java string, args []string, err error) {
+	ln, err := net.Listen("tcp", ":"+strconv.Itoa(c.Port))
+	if err != nil {
+		return "", nil, fmt.Errorf("el puerto %d está ocupado: apaga lo que lo usa o cámbialo en Ajustes", c.Port)
+	}
+	ln.Close()
+	if err = geyserEnv(d, c); err != nil {
+		return "", nil, err
+	}
+	if java, err = javaFor(d, c); err != nil {
+		return "", nil, err
+	}
+	if args, err = log4jArgs(d, c); err != nil { // antes de rotar latest.out: de ahí puede salir la versión
+		return "", nil, err
+	}
+	if runtime.GOOS == "windows" { // sin esto los acentos salen rotos en la consola
+		args = append(args, "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
+	}
+	args = append(append(append(args, memArgs(c)...), run...), "nogui")
+	return java, args, writeAtomic(filepath.Join(d, "mcserv.javapath"), []byte(java), 0o644)
 }
 
 // sendCmd escribe un comando en la consola del servidor.
@@ -518,7 +606,12 @@ func stop(d string) {
 		die(err)
 	}
 	defer unlock()
-	if err := requestStop(d, pid); err != nil { // el servidor guarda el mundo antes de salir
+	if c, _ := tryCfg(d); c.Kind == bedrock {
+		err = writeConsole(d, "stop")
+	} else {
+		err = requestStop(d, pid)
+	}
+	if err != nil { // el servidor guarda el mundo antes de salir
 		die(err)
 	}
 	for i := 0; i < 60; i++ {
@@ -542,6 +635,10 @@ type row struct {
 	Ver   string `json:"version"`
 	RSS   int64  `json:"rss"`
 	CPU   int    `json:"cpu"`
+	Game  bool   `json:"gaming"`
+	Idle  int    `json:"idleStop"`
+	// Geyser: puerto para Bedrock; 0 = no lo tiene activo
+	Geyser int `json:"geyser"`
 }
 
 func listRows() []row {
@@ -557,7 +654,7 @@ func listRows() []row {
 			continue
 		}
 		state, rss, cpu := status(d)
-		rows = append(rows, row{e.Name(), state, c.RAM, c.Port, c.Offline, c.Kind, c.Version, rss, int(cpu + .5)})
+		rows = append(rows, row{e.Name(), state, c.RAM, c.Port, c.Offline, c.Kind, c.Version, rss, int(cpu + .5), c.Gaming, c.IdleStop, geyserPort(d, c)})
 	}
 	return rows
 }

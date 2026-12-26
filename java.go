@@ -8,6 +8,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -269,7 +270,7 @@ func (c *counter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// downloadVerified baja u a dest, reanudando lo que quedó, y solo lo acepta si coincide el SHA-256.
+// downloadVerified baja u a dest, reanudando lo que quedó, y solo lo acepta si coincide el SHA-256 (o SHA-512, según lo largo que sea sum).
 func downloadVerified(ctx context.Context, u, dest, sum string, size int64, progress func(done, total int64)) error {
 	part := dest + ".part"
 	f, err := os.OpenFile(part, os.O_CREATE|os.O_RDWR, 0o600)
@@ -310,13 +311,16 @@ func downloadVerified(ctx context.Context, u, dest, sum string, size int64, prog
 	}
 	f.Seek(0, io.SeekStart)
 	h := sha256.New()
+	if len(sum) == 2*sha512.Size {
+		h = sha512.New()
+	}
 	if _, err := io.Copy(h, f); err != nil {
 		return err
 	}
 	f.Close()
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), sum) {
 		os.Remove(part)
-		return fmt.Errorf("el archivo descargado no coincide con el SHA-256 publicado: se descartó")
+		return fmt.Errorf("el archivo descargado no coincide con la huella publicada: se descartó")
 	}
 	return os.Rename(part, dest)
 }

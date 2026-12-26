@@ -22,11 +22,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 .item{width:100%;padding:.45rem .6rem;color:var(--mut);text-align:left}.item:hover{background:var(--hover)}.item.on{background:var(--hover);color:var(--fg)}
 .item b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grow{flex:1}
-input,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.4rem .65rem;max-width:100%}
-input[type=checkbox]{accent-color:var(--acc);width:1rem;height:1rem;padding:0}
+input,select,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.4rem .65rem;max-width:100%}
+input[type=checkbox],input[type=radio]{accent-color:var(--acc);width:1rem;height:1rem;padding:0}
 label{display:flex;flex-direction:column;gap:.25rem;font-size:.82rem;color:var(--mut)}label.chk{flex-direction:row;align-items:center;gap:.5rem;font-size:.9rem;color:var(--fg)}
 .row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:end}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1.25rem}
+.savebar{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);margin-top:1rem;padding:.75rem 0;justify-content:flex-end;align-items:center}
 .top{display:flex;flex-wrap:wrap;align-items:center;gap:.75rem;margin-bottom:1.25rem}.top .push{margin-left:auto}
 .state{display:inline-flex;align-items:center;gap:.4rem;font-size:.82rem;color:var(--c,var(--mut))}
 .state::before{content:"";width:.55rem;height:.55rem;border-radius:50%;background:currentColor}
@@ -50,13 +51,16 @@ label{display:flex;flex-direction:column;gap:.25rem;font-size:.82rem;color:var(-
 .line{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.6rem 0;border-bottom:1px solid var(--line)}.line:last-child{border:0}.line .grow{min-width:8rem;word-break:break-all}
 .line code{font:700 1.05rem ui-monospace,monospace;letter-spacing:.08em}
 .chip{border:1px solid var(--line);border-radius:8px;padding:.15rem .2rem .15rem .6rem;font-size:.8rem;display:inline-flex;gap:.5rem;align-items:center}
+.hit{display:flex;gap:.8rem;align-items:center;padding:.6rem 0;border-bottom:1px solid var(--line)}.hit:last-child{border:0}.hit img,.hit .noimg{width:40px;height:40px;border-radius:8px;flex:none;background:var(--hover)}.hit .grow{min-width:0}.hit p{margin:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .drop{display:grid;place-items:center;gap:.4rem;text-align:center;border:1px dashed var(--mut);border-radius:10px;padding:1.5rem;cursor:pointer;color:var(--mut)}.drop:hover,.drop.over{border-color:var(--acc);color:var(--fg)}.drop .ic{width:1.6rem;height:1.6rem}
 .mut{color:var(--mut)}.err{color:var(--bad)}.tip{font-size:.83rem;color:var(--mut);margin:.75rem 0 0;max-width:75ch}
 #msg{position:fixed;right:1rem;bottom:1rem;max-width:26rem;background:var(--card);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:8px;padding:.7rem 1rem;box-shadow:0 8px 24px rgba(0,0,0,.35);white-space:pre-wrap;z-index:9;animation:in .18s ease-out}#msg.bad{border-left-color:var(--bad)}
 @keyframes in{from{opacity:0;transform:translateY(6px)}}
 dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:1.25rem;max-width:26rem;animation:in .18s ease-out;white-space:pre-line}dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog .row{justify-content:flex-end;margin-top:1rem}
+:is(#vsrv,#vnew):not(.bedrock) [data-bed],.bedrock [data-java]{display:none!important}
 progress{width:100%;accent-color:var(--acc)}
+label small{font-size:.78rem;line-height:1.35}label.chk small{color:var(--mut)}fieldset.opts{gap:1rem;align-items:start}fieldset.opts input:not([type=checkbox]),fieldset.opts select,fieldset.opts textarea{width:100%}.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.6rem 0}summary{cursor:pointer;font-weight:600;margin:1.2rem 0 .8rem}#iconimg{width:64px;height:64px;border-radius:8px;border:1px solid var(--line);image-rendering:pixelated}
 fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:.5rem}
 @media(max-width:760px){body{display:block}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap}.item{width:auto}main{padding:1rem}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -70,6 +74,7 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <button class="item" id="bnew" data-i="plus">Nuevo servidor</button>
 <button class="item" id="bimport" data-i="upload">Importar servidor</button>
 <button class="item" id="bquit" data-i="power" title="Los servidores de Minecraft siguen encendidos">Cerrar mcserv</button>
+<a class="meta" href="/licencias" target="_blank" rel="noopener">Licencias</a>
 </aside>
 <main>
 
@@ -79,7 +84,7 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <div class="row" id="batch" style="margin-bottom:1rem" hidden><span id="nsel" class="meta"></span>
 <button class="btn sm" id="bstart" data-i="play">Encender</button><button class="btn sm danger" id="bstop" data-i="square">Apagar</button><button class="btn sm" id="bclear">Quitar selección</button></div>
 <div id="grid"></div>
-<div id="empty" class="card" hidden><h2 style="margin-top:0">Todavía no hay servidores</h2><p class="mut">Crea uno Vanilla, Paper (plugins) o Fabric (mods), o importa una exportación.</p><button class="btn primary" data-go="new" data-i="plus">Nuevo servidor</button></div>
+<div id="empty" class="card" hidden><h2 style="margin-top:0">Todavía no hay servidores</h2><p class="mut">Crea uno Vanilla, con plugins, con mods o de Bedrock, o importa una exportación.</p><button class="btn primary" data-go="new" data-i="plus">Nuevo servidor</button></div>
 </section>
 
 <section id="vsetup" class="card" hidden>
@@ -102,17 +107,28 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <section id="vnew" class="card" hidden>
 <h1>Nuevo servidor</h1>
 <form id="fnew" class="row" style="margin-top:1rem">
+<fieldset style="width:100%;border:0;padding:0;margin:0"><legend class="mut" style="padding:0">¿Desde dónde van a jugar?</legend>
+<label class="chk"><input type="radio" name="edition" value="" checked><span><b>Java</b>: ordenador con Minecraft Java. Admite mods y plugins.</span></label>
+<label class="chk"><input type="radio" name="edition" value="bedrock"><span><b>Bedrock</b>: móvil, consola o Minecraft para Windows.</span></label></fieldset>
 <label>Nombre<input name="name" required pattern="[^\/\\.]+" placeholder="survival"></label>
-<label>Tipo<select name="kind"><option value="">Vanilla (sin mods)</option><option value="paper">Paper (plugins)</option><option value="fabric">Fabric (mods)</option></select></label>
-<label>Versión de Minecraft<select name="version" id="ver"><option value="latest">Última (latest)</option></select></label>
-<label>RAM<input name="ram" value="2G" required pattern="[1-9][0-9]*[MG]" size="6"></label>
+<label data-java>Tipo<select name="kind"><option value="">Vanilla (sin mods)</option><option value="paper">Paper (plugins)</option><option value="purpur">Purpur (plugins, más opciones)</option><option value="fabric">Fabric (mods)</option><option value="quilt">Quilt (mods, también de Fabric)</option><option value="forge">Forge (mods)</option><option value="neoforge">NeoForge (mods)</option></select></label>
+<label data-java>Versión de Minecraft<select name="version" id="ver"><option value="latest">Última (latest)</option></select></label>
+<label data-java>RAM<input name="ram" value="2G" required pattern="[1-9][0-9]*[MG]" size="6"></label>
 <label>Puerto<input name="port" id="nport" type="number" value="25565" min="1" max="65535" required></label>
 <label class="chk"><input name="offline" type="checkbox">No premium (sin cuenta oficial)</label>
-<label class="chk"><input name="eula" type="checkbox" required><span>Acepto el <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">EULA de Mojang</a></span></label>
+<label class="chk"><input name="eula" type="checkbox" required><span>Acepto el <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">EULA de Mojang</a><span data-bed> y la <a href="https://go.microsoft.com/fwlink/?LinkId=521839" target="_blank" rel="noopener">política de privacidad de Microsoft</a></span></span></label>
+<details style="width:100%"><summary>Opciones del mundo</summary><div class="row">
+<label>Semilla (vacía: al azar)<input name="seed" maxlength="100"></label>
+<label data-java>Tipo de mundo<select name="world"><option value="default">Normal</option><option value="flat">Plano</option><option value="largebiomes">Biomas grandes</option><option value="amplified">Amplificado</option></select></label>
+<label class="chk" data-java><input name="structures" type="checkbox" checked>Generar estructuras</label>
+<label class="chk" data-java><input name="hardcore" type="checkbox">Hardcore (una sola vida)</label>
+</div></details>
 <button class="btn primary">Crear servidor</button>
 </form>
 <p class="tip err" id="verr"></p>
-<p class="tip">Descarga el servidor oficial y puede tardar. Paper y Fabric pueden no tener todavía la versión más nueva.</p>
+<p class="tip" data-bed>Instala la última versión del servidor oficial de Mojang, sin Java. Bedrock y Java no juegan juntos: aquí entran móviles, consolas y Minecraft para Windows. La lista de permitidos viene activada: añade a tus amigos (y a ti) en Jugadores. En no premium, Bedrock no la admite.</p>
+<p class="tip" data-java>Descarga el servidor oficial y puede tardar. Los que no son Vanilla pueden no tener todavía la versión más nueva. Forge, NeoForge y Quilt usan su instalador oficial y tardan más.</p>
+<p class="tip" data-java>Desde Minecraft 26.3, los servidores nuevos traen la whitelist activada: añade a tus amigos (y a ti) en Jugadores, o desactívala allí.</p>
 </section>
 
 <section id="vimport" class="card" hidden>
@@ -125,38 +141,79 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <label class="chk"><input type="checkbox" required><span>Acepto el <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">EULA de Mojang</a></span></label>
 <button class="btn primary">Importar servidor</button>
 </form>
+<h2>Crear desde un modpack</h2>
+<p class="tip" style="margin:0 0 .8rem">Admite los .mrpack de Fabric, Quilt, Forge y NeoForge: descárgalos en la página de <a href="https://modrinth.com/modpacks" target="_blank" rel="noopener">Modrinth</a>. Se instalan solo los mods que el modpack marca para servidor y se comprueba cada descarga. Un modpack ejecuta programas de terceros en tu equipo: usa los que conozcas.</p>
+<form id="fpack" class="row">
+<label style="flex:1;min-width:16rem">Archivo .mrpack<input name="path" id="kpath" required></label><button type="button" class="btn" id="kpick" data-i="folder">Elegir…</button>
+<label>Nombre del servidor<input name="name" required pattern="[^\/\\.]+"></label>
+<label>RAM<input name="ram" value="4G" required pattern="[1-9][0-9]*[MG]" size="6"></label>
+<label>Puerto<input name="port" id="kport" type="number" min="1" max="65535" required></label>
+<label class="chk"><input name="offline" type="checkbox">No premium (sin cuenta oficial)</label>
+<label class="chk"><input type="checkbox" required><span>Acepto el <a href="https://aka.ms/MinecraftEULA" target="_blank" rel="noopener">EULA de Mojang</a></span></label>
+<button class="btn primary" id="kgo">Crear servidor</button>
+</form>
+<div id="kprog" hidden style="margin-top:1rem"><progress id="kbar" max="1" value="0"></progress><div class="row" style="justify-content:space-between;align-items:center"><span id="ktext" class="meta" role="status"></span><button class="btn sm" id="kcancel">Cancelar</button></div></div>
 </section>
 
 <section id="vsrv" hidden>
 <div class="top">
 <h1 id="hname"></h1><span id="hstate" class="state"></span><span id="hmeta" class="meta"></span>
 <button id="haddr" class="btn sm push" title="Copiar dirección" data-i="copy"><span></span></button>
-<button id="power" class="btn"></button>
+<button id="restart" class="btn" data-i="refresh" hidden>Reiniciar</button><button id="power" class="btn"></button>
 </div>
 <div class="row" style="margin-bottom:1rem">
 <button class="btn sm" data-open="folder" data-i="folder">Archivos</button><button class="btn sm" data-open="props" data-i="file">server.properties</button><button class="btn sm" data-open="config" data-i="sliders">Configuraciones</button><button class="btn sm" data-open="logs" data-i="scroll">Registros</button>
 </div>
 <p class="tip err" id="herr" style="margin:0 0 1rem" hidden>El servidor se cerró solo. Revisa las últimas líneas de la consola para ver la causa.</p>
 <div class="tabs" id="tabs">
-<button data-t="consola" data-i="terminal">Consola</button><button data-t="jugadores" data-i="users">Jugadores</button><button data-t="mods" data-i="puzzle">Mods y plugins</button><button data-t="invitar" data-i="key">Invitar</button><button data-t="exportar" data-i="download">Exportar</button><button data-t="ajustes" data-i="settings">Ajustes</button>
+<button data-t="consola" data-i="terminal">Consola</button><button data-t="jugadores" data-i="users">Jugadores</button><button data-t="mods" data-i="puzzle" data-java>Mods y plugins</button><button data-t="invitar" data-i="key">Invitar</button><button data-t="exportar" data-i="download">Exportar</button><button data-t="ajustes" data-i="settings">Ajustes</button>
 </div>
 
 <div class="panel" data-t="consola">
 <pre id="log" class="term"></pre>
 <form id="fcmd" class="cmd"><input id="cmd" autocomplete="off" spellcheck="false" aria-label="Comando"><button class="btn sm primary">Enviar</button></form>
-<p class="tip">Escribe comandos sin la barra, por ejemplo <code>op Steve</code>, <code>say hola</code> o <code>time set day</code>.</p>
+<p class="tip">Escribe comandos sin la barra, por ejemplo <code>op Steve</code>, <code>say hola</code> o <code>time set day</code>.<span data-bed> En Bedrock, muchos piden activar «Permitir trucos» en Ajustes, y los nombres con espacios van entre comillas.</span></p>
 </div>
 
 <div class="panel" data-t="jugadores" hidden>
 <div class="card" id="plist"></div>
-<p class="tip">Se guarda una copia del inventario al entrar, al morir y al salir. La copia anterior se borra 5 minutos después de una nueva. La de «murió» es el último guardado del servidor (cada ~5 min), no el instante exacto. Para restaurar, el jugador debe estar desconectado.</p>
+<p class="tip" data-bed>En Bedrock no se guardan copias del inventario: cada jugador va dentro de la base de datos del mundo.</p>
+<p class="tip" data-java>Se guarda una copia del inventario al entrar, al morir y al salir. La copia anterior se borra 5 minutos después de una nueva. La de «murió» es el último guardado del servidor (cada ~5 min), no el instante exacto. Para restaurar, el jugador debe estar desconectado.</p>
+<h2>Quién puede entrar</h2>
+<div class="card">
+<label class="chk"><input type="checkbox" id="wlon">Solo pueden entrar los jugadores de la whitelist</label>
+<p class="tip err" id="wlwarn" hidden>Este servidor es no premium: la whitelist protege poco, porque cualquiera puede entrar usando un nombre permitido. No lo abras a internet confiando solo en ella.</p>
+<p class="tip err" id="perr"></p>
+<datalist id="known"></datalist>
+<div id="people"></div>
+</div>
 </div>
 
 <div class="panel" data-t="mods" hidden>
-<div id="modsvanilla" class="card" hidden><b>Este servidor es vanilla</b> y no carga mods ni plugins.<p class="mut">Crea uno Paper (plugins) o Fabric (mods) e importa tu mundo en Ajustes.</p></div>
-<div id="modsbox" class="card" hidden>
-<label class="drop" id="drop" tabindex="0" data-i="package"><b id="modstitle"></b><span>Arrastra archivos .jar aquí o haz clic para elegirlos</span><input id="modfile" type="file" accept=".jar" multiple hidden></label>
+<div id="modsvanilla" class="card" hidden><b>Este servidor es vanilla</b> y no carga mods ni plugins.<p class="mut">Crea uno con plugins (Paper o Purpur) o con mods (Fabric, Quilt, Forge o NeoForge) e importa tu mundo en Ajustes.</p></div>
+<div id="modsbox" hidden>
+<div id="mprog" class="card" style="margin-bottom:1rem" hidden><progress id="mbar" max="1" value="0"></progress><div class="row" style="justify-content:space-between;align-items:center"><span id="mtext" class="meta" role="status"></span><button class="btn sm" id="mcancel">Cancelar</button></div></div>
+<div class="card">
+<div class="row" style="align-items:center"><b id="modstitle" class="grow"></b><button class="btn sm" id="mdeps">Instalar lo que falte</button><button class="btn sm" id="mcheck">Buscar actualizaciones</button><button class="btn sm primary" id="mupall" hidden>Actualizar todo</button></div>
 <div id="mlist"></div><p class="tip" id="modstip"></p>
+</div>
+<div class="card" id="gbox" style="margin-top:1rem"><b>Jugadores de Bedrock</b><p class="tip" id="gtip" style="margin-bottom:.8rem"></p><button class="btn sm" id="gadd"></button></div>
+<h2>Buscar en Modrinth</h2>
+<div class="card">
+<form id="fmods" class="row"><input id="mq" type="search" style="flex:1;min-width:12rem" aria-label="Buscar en Modrinth"><button class="btn primary">Buscar</button></form>
+<div id="mhits"></div><button class="btn sm" id="mmore" hidden>Ver más</button>
+<p class="tip">Solo salen los que sirven para la versión de este servidor. Se instala también lo que necesiten y se comprueba su SHA-512. Son programas de terceros que se ejecutan en tu equipo: instala los que conozcas.</p>
+</div>
+<h2>Instalar desde GitHub</h2>
+<div class="card">
+<form id="fgh" class="row"><input id="ghrepo" style="flex:1;min-width:12rem" required aria-label="Dirección del proyecto en GitHub" placeholder="https://github.com/autor/proyecto"><button class="btn primary">Ver archivos</button></form>
+<div id="ghfiles"></div>
+<p class="tip">Para mods y plugins que no están en Modrinth. Elige el archivo de tu versión de Minecraft y de tu tipo de servidor: mcserv no puede saber si es el correcto ni avisar de versiones nuevas. Para actualizar, instala el nuevo y quita el anterior.</p>
+</div>
+<h2>Añadir un archivo</h2>
+<label class="drop" id="drop" tabindex="0" data-i="package"><span>Arrastra archivos .jar aquí o haz clic para elegirlos</span><input id="modfile" type="file" accept=".jar" multiple hidden></label>
+<h2>Historial</h2>
+<div class="card"><div id="mhist"></div><p class="tip">Antes de cada cambio se guardan los .jar que había (los últimos 20 cambios). No incluye las configuraciones ni los datos de los mods o plugins, ni el mundo.</p></div>
 </div>
 </div>
 
@@ -166,8 +223,15 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <div id="ilist"></div>
 <h2>Cómo entrar desde otro PC</h2>
 <ol style="padding-left:1.2rem;max-width:75ch">
-<li><b>En este PC:</b> deja mcserv abierto. Si el firewall pregunta por Java o mcserv, permite las redes privadas.</li>
-<li><b>Para jugar:</b> en el otro PC abre Minecraft (misma versión), ve a Multijugador, añade un servidor y escribe <code id="gplay"></code>.</li>
+<li><b>En este PC:</b> deja mcserv abierto. Si el firewall pregunta por Java, Bedrock o mcserv, permite las redes privadas.</li>
+<li data-bed><b>Para jugar:</b> en el móvil, consola o Windows abre Minecraft, ve a Jugar, Servidores, Añadir servidor, y escribe esta dirección y este puerto: <code id="gbed"></code>. Las consolas pueden no mostrar esa opción.</li>
+<li data-java><b>Para jugar:</b> en el otro PC abre Minecraft (misma versión), ve a Multijugador, añade un servidor y escribe <code id="gplay"></code>.</li>
+<li id="lgey" hidden><b>Desde Bedrock</b> (móvil, consola o Windows): en Jugar, Servidores, Añadir servidor, escribe esta dirección y este puerto: <code id="ggey"></code>. Para jugar desde internet hay que abrir ese puerto en TCP y en UDP.</li>
+<li id="lloc" hidden><details><summary><b>¿Bedrock se queda en «Localizando servidor»?</b></summary>
+<p>Con el servidor encendido, abre <code id="gtest"></code> en el navegador del móvil o del otro equipo:</p>
+<p><b>No carga:</b> la red lo bloquea, casi siempre el firewall de este PC. Hay que permitir ese puerto en TCP y en UDP. <span id="gfwhow"></span></p><pre id="gfw" class="term" style="height:auto;border-radius:12px"></pre>
+<p>Comprueba también que los dos usan la misma wifi, no la de invitados, y que ninguno tiene una VPN.</p>
+<p><b>Sale una página en blanco:</b> llega bien. Actualiza Minecraft en el móvil y la versión del servidor.</p></details></li>
 <li><b>Para encenderlo a distancia:</b> en el navegador del otro PC abre <code id="gweb"></code> y escribe un código de invitación.</li>
 <li><b>En la misma red (mismo wifi o router)</b> no necesitas Tailscale.</li>
 <li><b>Desde otra red:</b> instala Tailscale en los dos PC (tailscale.com/download), entra en la misma cuenta o comparte el equipo, y pon abajo la IP de este PC que empieza por 100.</li>
@@ -176,7 +240,7 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <h2>Dirección para tus amigos</h2>
 <label style="max-width:20rem">IP o dominio (cámbiala si juegan desde fuera de tu red)<input id="ipin"></label>
 <p class="tip" id="guesturl"></p><p class="tip err" id="gerr"></p>
-<p class="tip">Para amigos fuera de tu casa hace falta que puedan llegar a tu PC: abrir los puertos en el router (7879 y el del servidor) o usar una VPN como Tailscale. mcserv debe estar abierto para que los códigos funcionen.</p>
+<p class="tip">Para amigos fuera de tu casa hace falta que puedan llegar a tu PC: abrir los puertos en el router (7879 y el del servidor<span data-bed>, este en TCP y en UDP, y poner tu IP pública en Ajustes</span>) o usar una VPN como Tailscale. mcserv debe estar abierto para que los códigos funcionen.</p>
 </div>
 
 <div class="panel card" data-t="exportar" hidden>
@@ -195,21 +259,41 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <div class="row"><label style="flex:1;min-width:16rem">Guardar en<input id="xdest" required></label><button type="button" class="btn" id="xpick" data-i="folder">Elegir…</button><button class="btn primary" id="xgo" data-i="download">Exportar</button></div>
 </form>
 <div id="xprog" hidden style="margin-top:1rem"><progress id="xbar" max="1" value="0"></progress><div class="row" style="justify-content:space-between;align-items:center"><span id="xtext" class="meta"></span><button class="btn sm" id="xcancel">Cancelar</button></div></div>
-<p class="tip">El servidor debe estar apagado. Nunca se incluyen temporales ni cachés. Sin marcar la última casilla se vacían las contraseñas y tokens reconocibles y se omiten claves y bases de datos de inicio de sesión; un plugin puede guardar secretos con otro nombre, así que revisa el .zip antes de compartirlo.</p>
+<p class="tip">La exportación completa necesita el servidor apagado. Nunca se incluyen temporales ni cachés. Sin marcar la última casilla se vacían las contraseñas y tokens reconocibles y se omiten claves y bases de datos de inicio de sesión; un plugin puede guardar secretos con otro nombre, así que revisa el .zip antes de compartirlo.</p>
+<div id="kexp" hidden>
+<h2>Exportar como modpack</h2>
+<form id="fkexp"><label class="chk" style="margin-bottom:.8rem"><input type="checkbox" id="kconf" checked>Incluir la carpeta de configuración de los mods</label>
+<div class="row"><label style="flex:1;min-width:16rem">Guardar en<input id="kdest" required></label><button type="button" class="btn" id="kdpick" data-i="folder">Elegir…</button><button class="btn primary" id="kxgo" data-i="download">Exportar .mrpack</button></div></form>
+<p class="tip">Para que tus amigos instalen los mismos mods en la aplicación de Modrinth o en Prism Launcher. Lleva los mods activos, sin el mundo ni los datos del servidor. Las contraseñas reconocibles se vacían, pero revisa la configuración antes de compartirlo.</p>
+</div>
 </div>
 
 <div class="panel card" data-t="ajustes" hidden>
-<form id="fset" class="row">
-<label>RAM<input id="sram" required pattern="[1-9][0-9]*[MG]" size="6"></label>
+<form id="fset">
+<div class="row">
+<label data-java>RAM<input id="sram" required pattern="[1-9][0-9]*[MG]" size="6"></label>
 <label>Puerto<input id="sport" type="number" min="1" max="65535" required></label>
+<label id="sgeybox" hidden>Puerto para Bedrock<input id="sgey" type="number" min="1" max="65535"></label>
 <label class="chk"><input id="soff" type="checkbox">No premium (sin cuenta oficial)</label>
-<button class="btn primary">Guardar</button>
+</div>
+<div class="row" data-java style="margin-top:1rem"><label style="flex:1;min-width:16rem">Java de este servidor<select id="sjava"></select></label></div>
+<p class="tip" id="sjavainfo" data-java></p>
+<div class="row" data-bed style="margin-top:1rem"><button type="button" class="btn" id="bedup" data-i="download">Actualizar Bedrock</button></div>
+<p class="tip" data-bed>Las apps de Bedrock se actualizan solas y no entran en un servidor más viejo: si tus amigos dejan de poder entrar, actualízalo. Debe estar apagado. Antes se guarda una copia del mundo en <code>worlds</code>.</p>
+<p class="tip">Salvo que se indique otra cosa, los cambios de esta página se aplican al reiniciar el servidor. No premium: cualquiera entra con cualquier nombre, así que no lo abras a internet.</p>
+<h2>Juego en este PC</h2>
+<div class="row">
+<label class="chk"><input id="sgame" type="checkbox">Gastar menos mientras juego en este mismo equipo</label>
+<label>Apagar tras estos minutos sin nadie (0: nunca)<input id="sidle" type="number" min="0" max="1440" required></label>
+</div>
+<p class="tip">El primer ajuste da prioridad a tu juego, <span data-java>limita los núcleos del servidor, </span><span data-java>le hace devolver la RAM que no usa y </span><span data-bed>y </span>baja las distancias de visión y simulación; al quitarlo vuelven las que tenías. A cambio, el servidor puede ir más lento con mucha carga. El apagado automático funciona mientras mcserv esté abierto y no necesita reiniciar.</p>
+<div id="ogroups"></div>
+<div id="iconbox" data-java><label>Icono (se ajusta a 64x64)</label><div class="row" style="align-items:center"><img id="iconimg" alt="Icono actual del servidor" hidden><span id="iconnone" class="mut">Sin icono</span><button type="button" class="btn sm" id="iconpick" data-i="upload">Elegir imagen…</button><button type="button" class="btn sm danger" id="icondel" hidden>Quitar</button><input id="iconfile" type="file" accept="image/*" hidden></div></div>
+<details><summary>Avanzado: resto de server.properties</summary><p class="tip" style="margin-top:0">Cambia solo lo que conozcas. El puerto, el modo no premium y la whitelist tienen su propio sitio.</p><fieldset id="orest" class="opts"></fieldset></details>
+<div class="row savebar"><span id="sdirty" class="mut" role="status" hidden>Tienes cambios sin guardar</span><button class="btn primary">Guardar ajustes</button></div>
 </form>
-<div class="row" style="margin-top:1rem"><label style="flex:1;min-width:16rem">Java de este servidor<select id="sjava"></select></label></div>
-<p class="tip" id="sjavainfo"></p>
-<p class="tip">Los cambios se aplican al reiniciar el servidor. No premium: cualquiera entra con cualquier nombre; si abres el servidor a internet, activa la whitelist.</p>
 <h2>Importar mundo</h2>
-<form id="fimp" class="row"><label style="flex:1;min-width:16rem">Ruta de la carpeta del mundo o de un .zip<input id="ipath" required placeholder="/home/tu-usuario/Descargas/mi-mundo.zip"></label><button class="btn">Importar</button></form>
+<form id="fimp" class="row"><label style="flex:1;min-width:16rem">Ruta de la carpeta del mundo o de un .zip (o .mcworld)<input id="ipath" required placeholder="/home/tu-usuario/Descargas/mi-mundo.zip"></label><button class="btn">Importar</button></form>
 <p class="tip">El servidor debe estar apagado. El mundo actual no se borra: se guarda como <code>world.bak-fecha</code>. <span id="pathtip">En Dolphin, Ctrl+Alt+C copia la ubicación del archivo.</span></p>
 <p class="tip">Carpeta del servidor: <code id="sdir"></code></p>
 </div>
@@ -224,7 +308,7 @@ const h=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.app
 // Iconos de Lucide (ISC), solo los que se usan.
 const ICONS={grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
 plus:'<path d="M5 12h14M12 5v14"/>',coffee:'<path d="M10 2v2M14 2v2M6 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>',play:'<polygon points="6 3 20 12 6 21 6 3"/>',square:'<rect width="14" height="14" x="5" y="5" rx="2"/>',
-power:'<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',upload:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
+refresh:'<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',power:'<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',upload:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
 download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
 file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/>',
@@ -237,7 +321,7 @@ package:'<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73
 const ico=n=>{const t=document.createElement("template");t.innerHTML='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">'+ICONS[n]+'</svg>';return t.content.firstChild};
 document.querySelectorAll("[data-i]").forEach(e=>e.prepend(ico(e.dataset.i)));
 
-const KIND={"":"Vanilla",paper:"Paper",fabric:"Fabric"},WHY={join:"Al entrar",death:"Murió",leave:"Al salir"};
+const KIND={"":"Vanilla",paper:"Paper",purpur:"Purpur",fabric:"Fabric",quilt:"Quilt",forge:"Forge",neoforge:"NeoForge",bedrock:"Bedrock"},WHY={join:"Al entrar",death:"Murió",leave:"Al salir"};
 const STATE={detenido:"Detenido",iniciando:"Iniciando",corriendo:"En marcha",deteniendo:"Deteniendo",error:"Error"};
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 let servers=[],sel=null,view="home",tab="consola",info={ip:"127.0.0.1",guestPort:7879,root:"",memory:0},msgT,timer,polling=false,again=false;
@@ -271,30 +355,34 @@ const changed=(key,v)=>{const j=JSON.stringify(v);if(seen[key]===j)return false;
 function text(e,v){if(e.textContent!==v)e.textContent=v}
 function copy(t){if(navigator.clipboard)navigator.clipboard.writeText(t).then(()=>say("Copiado"),()=>say(t));else say(t)}
 
+const freePort=kind=>kind==="bedrock"?Math.max(19131,...servers.map(s=>s.kind==="bedrock"?s.port:s.geyser))+1:Math.max(25564,...servers.filter(s=>s.kind!=="bedrock").map(s=>s.port))+1;
 function show(v){
   view=v;
   for(const k of["home","new","import","srv","java","setup"])$("v"+k).hidden=k!==v;
   if(v!=="srv")sel=null;
-  if(v==="new")$("nport").value=Math.max(25564,...servers.map(s=>s.port))+1;
+  if(v==="new"||v==="import"){$("kport").value=freePort("");$("nport").value=freePort($("fnew").edition.value)}
   $("bhome").classList.toggle("on",v==="home");$("bnew").classList.toggle("on",v==="new");$("bimport").classList.toggle("on",v==="import");$("bjava").classList.toggle("on",v==="java");
   render();
 }
 function pick(name){
-  const s=find(name);if(!s)return;sel=name;
-  $("sram").value=s.ram;$("sport").value=s.port;$("soff").checked=s.offline;$("ipath").value="";
+  const s=find(name);if(!s)return;sel=name;$("vsrv").classList.toggle("bedrock",s.kind==="bedrock");
+  $("sram").value=s.ram;$("sport").value=s.port;$("sgey").value=s.geyser||"";$("sgeybox").hidden=!s.geyser;$("soff").checked=s.offline;$("sgame").checked=s.gaming;$("sidle").value=s.idleStop;$("sdirty").hidden=true;$("ipath").value="";
   $("sdir").textContent=info.root+(info.os==="windows"?"\\":"/")+name;
   for(const k in seen)delete seen[k];
   logReset();$("plist").replaceChildren();$("mlist").replaceChildren();$("ilist").replaceChildren();
-  $("modsbox").hidden=$("modsvanilla").hidden=true;$("xprog").hidden=true;$("xgo").disabled=false;
+  $("modsbox").hidden=$("modsvanilla").hidden=true;$("mhits").replaceChildren();$("ghfiles").replaceChildren();$("mmore").hidden=$("mprog").hidden=true;$("mq").value="";modInfo={};modJob=false;$("mupall").hidden=true;$("xprog").hidden=true;$("xgo").disabled=$("kxgo").disabled=false;
   show("srv");setTab("consola");
 }
 function setTab(t){
   tab=t;
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
   document.querySelectorAll(".panel").forEach(p=>p.hidden=p.dataset.t!==t);
-  if(t==="ajustes")loadServerJava().catch(fail);
+  if(t==="ajustes"){loadServerJava().catch(fail);if($("sdirty").hidden)loadOptions().catch(fail)}
+  if(t==="mods")modStatus().catch(fail);
   if(t==="exportar"){
     api("/api/pick?suggest=1",{json:{save:true,name:sel}}).then(r=>$("xdest").value=r.path).catch(fail);
+    $("kexp").hidden=["","paper","purpur","bedrock"].includes(cur()?.kind??"");
+    if(!$("kexp").hidden)api("/api/pick?suggest=1",{json:{save:true,name:sel,ext:"mrpack"}}).then(r=>$("kdest").value=r.path).catch(fail);
     exportStatus();
   }
   poll();
@@ -314,8 +402,8 @@ function makeCard(name){
   return{e,update(s){
     const st=stateOf(s),up=running(s);
     state.className="state s-"+st;text(state,STATE[st]);box.checked=picked.has(name);
-    text(meta,[KIND[s.kind],s.version,s.ram+" asignados"].filter(Boolean).join(", "));
-    ram.set(up?size(s.rss):"0",up?100*s.rss/ramBytes(s.ram):0);cpu.set((up?s.cpu:0)+" %",up?s.cpu:0);
+    text(meta,[KIND[s.kind],s.version,s.kind==="bedrock"?"":s.ram+" asignados"].filter(Boolean).join(", "));
+    ram.set(up?size(s.rss):"0",up?100*s.rss/(s.kind==="bedrock"?info.memory||Infinity:ramBytes(s.ram)):0);cpu.set((up?s.cpu:0)+" %",up?s.cpu:0);
     text(addr,info.ip+":"+s.port);powerButton(btn,st);
   }};
 }
@@ -344,7 +432,8 @@ function render(){
   const s=cur();if(!s||view!=="srv")return;
   const st=stateOf(s),up=running(s);
   text($("hname"),s.name);$("hstate").className="state s-"+st;text($("hstate"),STATE[st]);$("herr").hidden=st!=="error";
-  text($("hmeta"),[KIND[s.kind],s.version,up?size(s.rss)+" de "+s.ram+" RAM":"",up?s.cpu+" % CPU":""].filter(Boolean).join(", "));
+  $("restart").hidden=stateOf(s)!=="corriendo";
+  text($("hmeta"),[KIND[s.kind],s.version,up?size(s.rss)+(s.kind==="bedrock"?"":" de "+s.ram)+" RAM":"",up?s.cpu+" % CPU":""].filter(Boolean).join(", "));
   text($("haddr").querySelector("span"),info.ip+":"+s.port);powerButton($("power"),st);
   const c=$("cmd");c.disabled=!up;c.placeholder=up?"Escribe un comando y pulsa Enter":"Enciende el servidor para enviar comandos";
 }
@@ -359,7 +448,7 @@ async function poll(){
     if(view==="java")await loadJava();
     if(view==="srv"){
       if(tab==="consola")await loadLog();
-      if(tab==="jugadores")await loadPlayers();
+      if(tab==="jugadores"){await loadPlayers();await loadPeople()}
       if(tab==="mods")await loadMods();
       if(tab==="invitar")await loadInvites();
     }
@@ -373,7 +462,7 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeou
 
 let logPos=-1,logId="0";
 function logReset(){logPos=-1;logId="0";$("log").replaceChildren()}
-const cls=l=>/\bERROR\b|Exception/.test(l)?"e":/\bWARN\b/.test(l)?"w":/joined the game|left the game/.test(l)?"j":"";
+const cls=l=>/\bERROR\b|Exception/.test(l)?"e":/\bWARN\b/.test(l)?"w":/joined the game|left the game|Player (dis)?connected/.test(l)?"j":"";
 async function loadLog(){
   const name=sel,from=logPos;
   const r=await api("/api/log"+q()+"&from="+from+"&id="+logId,{raw:true}),t=await r.text();
@@ -391,9 +480,11 @@ async function loadLog(){
 async function loadPlayers(){
   const name=sel,ps=await api("/api/players"+q()),box=$("plist");
   if(name!==sel||!changed("players",[ps,Math.floor(Date.now()/60000)]))return;
+  $("known").replaceChildren(...ps.map(p=>h("option",{value:p.name})));
   if(!ps.length){box.replaceChildren(h("p",{className:"mut"},"Aún no se ha unido nadie."));return}
   box.replaceChildren(...ps.map(p=>h("div",{className:"line"},h("b",{},p.name),h("span",{className:"state"+(p.online?" s-corriendo":"")},p.online?"En línea":"Fuera"),h("span",{className:"meta grow"},ago(p.last)),
-    ...(p.backups.length?p.backups.map(b=>h("span",{className:"chip"},WHY[b.why]+" "+ago(b.at),
+    ...(p.online?[h("button",{className:"btn sm danger",textContent:"Expulsar",onclick:()=>kick(p.name)})]:[]),
+    ...(cur().kind==="bedrock"?[]:p.backups.length?p.backups.map(b=>h("span",{className:"chip"},WHY[b.why]+" "+ago(b.at),
       h("button",{className:"btn sm",disabled:p.online,title:p.online?"Debe estar desconectado":"",textContent:"Restaurar",onclick:()=>restorePlayer(p.name,b)}))):[h("span",{className:"meta"},"Sin copias todavía")]))));
 }
 async function restorePlayer(player,b){
@@ -401,29 +492,159 @@ async function restorePlayer(player,b){
   if(!await ask("¿Devolver a "+player+" el inventario de «"+WHY[b.why].toLowerCase()+"» ("+ago(b.at)+")?\nReemplaza su inventario actual.","Restaurar"))return;
   try{await api("/api/restore",{json:{name,player,file:b.file}});say("Inventario de "+player+" restaurado")}catch(e){fail(e)}
 }
+async function kick(who){
+  const name=sel;
+  if(!await ask("¿Expulsar a "+who+"? Podrá volver a entrar; para impedirlo, bloquéalo.","Expulsar"))return;
+  try{await api("/api/cmd",{json:{name,line:"kick "+(/\s/.test(who)?'"'+who+'"':who)}});say("Expulsado: "+who);setTimeout(poll,1000)}catch(e){fail(e)}
+}
+const LISTS=[["whitelist","Whitelist","Añadir"],["ops","Administradores (OP)","Hacer administrador"],["banned","Jugadores bloqueados","Bloquear"],["ips","IP bloqueadas","Bloquear IP"]];
+const chipBox={};
+for(const[list,title,verb]of LISTS){
+  const inp=h("input",{required:true,maxLength:45,autocomplete:"off",spellcheck:false,placeholder:list==="ips"?"192.168.1.20":"Nombre del jugador"});
+  inp.setAttribute("aria-label",title);if(list!=="ips")inp.setAttribute("list","known");
+  const btn=h("button",{className:"btn sm",textContent:verb});
+  const head=h("h2",{},title);
+  $("people").append(head,chipBox[list]=h("div",{className:"chips"}),
+    h("form",{className:"row",onsubmit:async e=>{e.preventDefault();const who=inp.value.trim();
+      if(list==="ops"&&!await ask("¿Hacer administrador a "+who+"? Podrá usar todos los comandos del servidor.","Hacer administrador"))return;
+      btn.disabled=true;if(await setPerson(list,who,true))inp.value="";btn.disabled=false}},inp,btn));
+  if(list==="banned"||list==="ips")for(const e of[head,chipBox[list],inp.form])e.dataset.java="";
+}
+async function setPerson(list,who,add){
+  let ok=false;
+  try{await api("/api/people/set",{json:{name:sel,list,who,add}});say((add?"Añadido: ":"Quitado: ")+who);ok=true}catch(e){fail(e)}
+  await poll();return ok;
+}
+async function loadPeople(){
+  const name=sel,d=await api("/api/people"+q());
+  if(name!==sel||!changed("people",d))return;
+  $("wlon").checked=d.on;$("wlwarn").hidden=!d.offline;
+  text($("perr"),d.error||(d.legacy?"En esta versión de Minecraft las listas solo se pueden cambiar con el servidor encendido, y aquí no se ve quién está en ellas.":""));
+  for(const[list]of LISTS)chipBox[list].replaceChildren(...(d[list].length?d[list].map(n=>{
+    const b=h("button",{className:"btn sm",textContent:"Quitar",onclick:async()=>{b.disabled=true;await setPerson(list,n,false);b.disabled=false}});
+    b.setAttribute("aria-label","Quitar a "+n);return h("span",{className:"chip"},n,b)}):[h("span",{className:"mut"},"Nadie")]));
+}
+
+// Opciones de server.properties: el motor dice cuáles existen en esta versión.
+let optVals={};
+function field(o){
+  let e;
+  if(o.type==="bool")e=h("input",{type:"checkbox",checked:o.value==="true"});
+  else if(o.type==="select"){
+    e=h("select",{},...o.options.map(([v,t])=>h("option",{value:v,textContent:t})));
+    if(!o.options.some(([v])=>v===o.value))e.append(h("option",{value:o.value,textContent:o.value}));
+    e.value=o.value;
+  }else if(o.type==="area")e=h("textarea",{rows:2,value:o.value});
+  else e=h("input",{type:o.type==="int"?"number":"text",value:o.value,autocomplete:"off",spellcheck:false});
+  if(o.type==="int"){e.min=o.min;e.max=o.max;e.required=true}
+  e.dataset.key=o.key;optVals[o.key]=o.type==="bool"?String(e.checked):e.value;
+  const help=o.help?[h("small",{},o.help)]:[];
+  return o.type==="bool"?h("label",{className:"chk"},e,h("span",{},o.label,...(o.help?[h("br")]:[]),...help)):h("label",{},o.label,e,...help);
+}
+async function loadOptions(){
+  const name=sel;optVals={};$("ogroups").replaceChildren();$("orest").replaceChildren();
+  const d=await api("/api/settings"+q());if(name!==sel)return;
+  const groups=[...new Set(d.known.map(o=>o.group))];
+  optVals={};
+  $("ogroups").replaceChildren(...groups.flatMap(g=>[h("h2",{},g==="Mundo"?"Mundo (solo antes de crearlo)":g),
+    h("fieldset",{className:"opts"},...d.known.filter(o=>o.group===g).map(field),...(g==="Partida"&&d.pvpRule?[pvpRule()]:[]))]));
+  $("orest").replaceChildren(...(d.rest.length?d.rest.map(p=>field({key:p.key,label:p.key,type:p.value==="true"||p.value==="false"?"bool":p.value.includes("\n")?"area":"text",value:p.value})):[h("p",{className:"mut"},"Enciende el servidor una vez para que Minecraft escriba el resto de opciones.")]));
+  showIcon(d.icon);
+}
+function pvpRule(){
+  const set=on=>async()=>{try{await api("/api/cmd",{json:{name:sel,line:"gamerule pvp "+on}});say("PvP "+(on?"activado":"desactivado")+". No hace falta reiniciar.")}catch(e){fail(e)}};
+  return h("div",{},h("span",{className:"mut"},"PvP (daño entre jugadores)"),h("div",{className:"row"},
+    h("button",{type:"button",className:"btn sm",textContent:"Activar",onclick:set(true)}),h("button",{type:"button",className:"btn sm",textContent:"Desactivar",onclick:set(false)})),
+    h("small",{className:"mut"},"Con el servidor encendido. Se guarda en el mundo."));
+}
+function showIcon(b64){
+  $("iconimg").hidden=$("icondel").hidden=!b64;$("iconnone").hidden=!!b64;
+  if(b64)$("iconimg").src="data:image/png;base64,"+b64;
+}
+async function saveIcon(b64){
+  await api("/api/settings/icon",{json:{name:sel,png:b64}});showIcon(b64);say("Icono guardado. Se verá al reiniciar el servidor.");
+}
 async function loadMods(){
   const name=sel,m=await api("/api/mods"+q());
   if(name!==sel||!changed("mods",m))return;
   $("modsvanilla").hidden=!!m.dir;$("modsbox").hidden=!m.dir;
   if(!m.dir)return;
-  const plug=m.dir==="plugins";
-  text($("modstitle"),plug?"Plugins de Paper":"Mods de Fabric");
-  text($("modstip"),plug?"Los plugins se cargan al reiniciar el servidor.":"Los mods se cargan al reiniciar el servidor. Casi todos necesitan «Fabric API», y tus amigos los mismos mods en su Minecraft.");
-  $("mlist").replaceChildren(...(m.files.length?m.files.map(f=>h("div",{className:"line"},h("span",{className:"grow"},f.name),h("span",{className:"meta"},size(f.size)),
-    h("button",{className:"btn sm danger",textContent:"Quitar",onclick:async()=>{if(await ask("¿Quitar "+f.name+"? El archivo se borra.","Quitar")){try{await api("/api/mods/delete",{json:{name,file:f.name}});poll()}catch(e){fail(e)}}}}))):[h("p",{className:"mut"},"Todavía no hay ningún archivo.")]));
+  const plug=m.dir==="plugins",kind=cur()?.kind;
+  text($("modstitle"),(plug?"Plugins de ":"Mods de ")+KIND[kind]);
+  text($("modstip"),plug?"Los plugins se cargan al reiniciar el servidor.":"Los mods se cargan al reiniciar el servidor. "+(kind==="fabric"||kind==="quilt"?"Casi todos necesitan «Fabric API». ":"")+"Esto los instala solo en el servidor. Para jugar, tú y tus amigos necesitan "+KIND[kind]+" y los mismos mods en su Minecraft; los minimapas y otros mods visuales solo se ven ahí. "+"Lo más fácil: Exportar, «Exportar como modpack», y abrir ese archivo con la aplicación de Modrinth o Prism Launcher, que lo instalan todo.");
+  const gp=cur()?.geyser;$("gbox").hidden=!["paper","purpur","fabric"].includes(kind);
+  text($("gtip"),gp?"Pueden entrar por el puerto "+gp+". Sus nombres llevan un punto delante: escríbelos así en Jugadores, por ejemplo .Ana. Para añadirlos a la whitelist, primero tienen que intentar entrar una vez. Sus apps se actualizan solas: si dejan de poder entrar, busca aquí una versión nueva.":"Con Geyser y Floodgate, quien juega en móvil, consola o Minecraft para Windows puede entrar en este servidor sin tener Minecraft Java. Se descargan de Modrinth y de geysermc.org, con ViaVersion si hace falta.");
+  text($("gadd"),gp?"Buscar versión nueva de Geyser":"Permitir jugadores de Bedrock");
+  showMods(name,m.files);
+  $("mhist").replaceChildren(...(m.history.length?m.history.map(x=>h("div",{className:"line"},h("span",{className:"grow"},"Antes de "+x.why),h("span",{className:"meta"},ago(x.at)+", "+x.count+" archivo(s)"),
+    h("button",{className:"btn sm",textContent:"Restaurar",onclick:async()=>{if(await ask("¿Volver a los "+x.count+" archivos que había antes de "+x.why+"?\nEl servidor debe estar apagado. Lo actual se guarda en el historial.","Restaurar"))modPost("restore",{id:x.id},"Restaurado")}}))):[h("p",{className:"mut"},"Todavía no hay cambios.")]));
+}
+let modInfo={},modJob=false,modTimer,modFrom=0;
+async function modPost(path,body,msg){
+  try{await api("/api/mods/"+path,{json:{name:sel,...body}});if(msg)say(msg+". Se aplica al encender el servidor.")}catch(e){fail(e)}
+  delete seen.mods;await poll();
+}
+function showMods(name,files){
+  const plug=$("modstitle").textContent.startsWith("Plugins");
+  $("mlist").replaceChildren(...(files.length?files.map(f=>{
+    const off=f.name.endsWith(".disabled"),i=modInfo[f.name]||{};
+    return h("div",{className:"line"},h("span",{className:"grow"+(off?" mut":"")},i.title?h("b",{},i.title):"",i.title?h("br"):"",h("span",{className:i.title?"meta":""},f.name)),
+      h("span",{className:"meta"},(off?"Desactivado, ":"")+size(f.size)),
+      ...(i.update?[h("button",{className:"btn sm primary",textContent:"Actualizar",title:i.version+" → "+i.update,onclick:()=>startMods("update",{files:[f.name]})})]:[]),
+      h("button",{className:"btn sm",textContent:off?"Activar":"Desactivar",onclick:()=>modPost("toggle",{file:f.name},off?"Activado":"Desactivado")}),
+      h("button",{className:"btn sm danger",textContent:"Quitar",onclick:async()=>{if(await ask("¿Quitar "+f.name+"? Podrás recuperarlo en el historial.","Quitar"))modPost("delete",{file:f.name},"Quitado")}}))}):[h("p",{className:"mut"},"Todavía no hay "+(plug?"plugins":"mods")+".")]));
+  $("mupall").hidden=!files.some(f=>modInfo[f.name]?.update);
+}
+async function startMods(path,body){
+  try{await api("/api/mods/"+path,{json:{name:sel,...body}});modJob=true;await modStatus()}catch(e){fail(e)}
+}
+async function modStatus(){
+  clearTimeout(modTimer);
+  const name=sel;if(!name||tab!=="mods")return;
+  const j=await api("/api/mods/status"+q());
+  if(name!==sel||!j||!j.running&&!modJob)return;
+  $("mprog").hidden=false;$("mcancel").hidden=!j.running;$("mbar").value=j.running?(j.total?j.done/j.total:0):j.error||j.canceled?0:1;
+  $("mupall").disabled=j.running;
+  text($("mtext"),j.running?(j.total?"Descargando: "+size(j.done)+" de "+size(j.total):"Consultando Modrinth…"):j.canceled?"Cancelado: no se ha cambiado nada":j.error?"No se pudo: "+j.error:j.warn.join(". ")+". Se carga al reiniciar el servidor.");
+  modJob=j.running;
+  if(j.running){modTimer=setTimeout(()=>modStatus().catch(fail),500);return}
+  modInfo={};delete seen.mods;poll();
+  if(!j.error&&!j.canceled&&$("mhits").firstChild)searchMods().catch(fail);
+}
+async function checkMods(){
+  const name=sel,b=$("mcheck");b.disabled=true;
+  try{const r=await api("/api/mods/check"+q());if(name!==sel)return;
+    modInfo=Object.fromEntries(r.map(i=>[i.file,i]));delete seen.mods;await poll();
+    const n=r.filter(i=>i.update).length,x=r.filter(i=>!i.project).length;
+    say((n?n+" actualización(es) disponible(s)":"Todo está al día")+(x?". Modrinth no reconoce "+x+" archivo(s): compruébalos a mano":""));
+  }catch(e){fail(e)}finally{b.disabled=false}
+}
+async function searchMods(more){
+  const name=sel;modFrom=more?modFrom+20:0;
+  const r=await api("/api/mods/search"+q()+"&offset="+modFrom+"&q="+encodeURIComponent($("mq").value.trim()));
+  if(name!==sel)return;
+  const rows=r.hits.map(x=>h("div",{className:"hit"},x.icon_url?h("img",{src:x.icon_url,alt:"",loading:"lazy",referrerPolicy:"no-referrer"}):h("span",{className:"noimg"}),
+    h("div",{className:"grow"},h("a",{href:"https://modrinth.com/project/"+x.project_id,target:"_blank",rel:"noopener",textContent:x.title}),h("span",{className:"meta"}," de "+x.author+", "+x.downloads.toLocaleString("es")+" descargas"),h("p",{className:"mut"},x.description)),
+    h("button",{className:"btn sm",disabled:x.installed,textContent:x.installed?"Instalado":"Instalar",onclick:()=>startMods("install",{project:x.project_id})})));
+  if(!rows.length&&!more)rows.push(h("p",{className:"mut"},"Nada para Minecraft "+r.game+" con esa búsqueda."));
+  if(more)$("mhits").append(...rows);else $("mhits").replaceChildren(...rows);
+  $("mmore").hidden=modFrom+20>=r.total;
 }
 async function upload(files){
   if(!files.length)return;
   const f=new FormData();for(const x of files)f.append("file",x,x.name);
   say("Subiendo…");
-  try{const r=await api("/api/mods/upload"+q(),{form:f});say(r.n+" archivo(s) añadido(s). Reinicia el servidor para cargarlos.")}catch(e){fail(e)}
+  try{const r=await api("/api/mods/upload"+q(),{form:f});say(r.n+" archivo(s) añadido(s). Reinicia el servidor para cargarlos.");await startMods("deps",{})}catch(e){fail(e)}
   poll();
 }
 async function loadInvites(){
   const name=sel,all=await api("/api/invites"),s=cur();
   if(name!==sel||!s)return;
   const mine=all.filter(i=>i.server===name),ip=$("ipin").value||info.ip,url="http://"+ip+":"+info.guestPort;
-  text($("gplay"),ip+":"+s.port);text($("gweb"),url);
+  text($("gplay"),ip+":"+s.port);text($("gbed"),ip+" / "+s.port);$("lgey").hidden=!s.geyser;text($("ggey"),ip+" / "+s.geyser);
+  const bp=s.kind==="bedrock"?s.port:s.geyser;$("lloc").hidden=!bp;text($("gtest"),"http://"+ip+":"+bp+"/v1/join");
+  text($("gfwhow"),info.os==="windows"?"Abre PowerShell como administrador y ejecuta estas líneas. Si no basta, en «Permitir una aplicación a través de Firewall de Windows» marca Java o bedrock_server:":"Usa las líneas de tu firewall, ufw o firewalld:");
+  text($("gfw"),info.os==="windows"?["TCP","UDP"].map(x=>'New-NetFirewallRule -DisplayName "mcserv '+bp+" "+x+'" -Direction Inbound -Action Allow -Protocol '+x+" -LocalPort "+bp).join("\n"):"sudo ufw allow "+bp+"\n\nsudo firewall-cmd --permanent --add-port="+bp+"/tcp --add-port="+bp+"/udp\nsudo firewall-cmd --reload");text($("gweb"),url);
   text($("guesturl"),"Página de tus amigos: "+url);
   text($("gerr"),info.guestErr?"No se pudo abrir el puerto de invitados: "+info.guestErr:"");
   if(!changed("inv",[mine,ip,s.port]))return;
@@ -434,7 +655,7 @@ async function loadInvites(){
 
 // Encender, apagar y el resto de comandos. pending da respuesta inmediata por servidor.
 async function run(body,okMsg){
-  const power={start:"iniciando",stop:"deteniendo"}[body.cmd];
+  const power={start:"iniciando",stop:"deteniendo",restart:"deteniendo"}[body.cmd];
   if(power){pending[body.name]=power;render()}
   let ok=false;
   try{const r=await api("/api/run",{json:body});ok=r.ok;say(r.msg||okMsg||"Listo",!r.ok)}catch(e){fail(e)}
@@ -444,7 +665,7 @@ async function run(body,okMsg){
 }
 // Pide confirmación si los servidores que quedarían encendidos superan la memoria del equipo.
 async function fits(names){
-  const need=servers.filter(s=>running(s)||names.includes(s.name)).reduce((a,s)=>a+ramBytes(s.ram),0);
+  const need=servers.filter(s=>running(s)||names.includes(s.name)).reduce((a,s)=>a+(s.kind==="bedrock"?2**30:ramBytes(s.ram)),0);
   return !info.memory||need<=info.memory||ask("Los servidores encendidos pedirían "+size(need)+" de RAM y el equipo tiene "+size(info.memory)+". Puede volverse inestable.","Encender igualmente");
 }
 async function toggle(name){
@@ -514,14 +735,14 @@ async function exportStatus(){
   const name=sel;if(!name||tab!=="exportar")return;
   const j=await api("/api/export/status"+q());
   if(name!==sel||!j)return;
-  $("xprog").hidden=false;$("xgo").disabled=j.running;$("xcancel").hidden=!j.running;
+  $("xprog").hidden=false;$("xgo").disabled=$("kxgo").disabled=j.running;$("xcancel").hidden=!j.running;
   $("xbar").value=j.total?j.done/j.total:0;
   text($("xtext"),j.running?size(j.done)+" de "+size(j.total):j.canceled?"Exportación cancelada":j.error?"Falló: "+j.error:"Guardado en "+j.dest+(j.warn?". "+j.warn.join(", "):""));
   if(!j.running&&!j.error&&!j.canceled)$("xbar").value=1;
   if(j.running)xTimer=setTimeout(()=>exportStatus().catch(fail),500);
 }
-async function choose(input,save){
-  try{const r=await api("/api/pick",{json:{save,name:sel||""}});if(r.path)$(input).value=r.path}catch(e){fail(e)}
+async function choose(input,save,ext){
+  try{const r=await api("/api/pick",{json:{save,name:sel||"",ext}});if(r.path)$(input).value=r.path}catch(e){fail(e)}
 }
 
 $("bhome").onclick=()=>show("home");$("bnew").onclick=()=>show("new");$("bimport").onclick=()=>show("import");
@@ -539,11 +760,28 @@ $("search").oninput=render;
 $("bstart").onclick=()=>batch("start");$("bstop").onclick=()=>batch("stop");$("bclear").onclick=()=>{picked.clear();render()};
 $("tabs").onclick=e=>{const b=e.target.closest("button");if(b)setTab(b.dataset.t)};
 $("power").onclick=()=>toggle(sel);
+$("restart").onclick=async()=>{const name=sel;if(await ask("¿Reiniciar «"+name+"»? Los jugadores conectados saldrán y podrán volver cuando termine.","Reiniciar"))run({cmd:"restart",name})};
 $("haddr").onclick=()=>copy($("haddr").querySelector("span").textContent);
 document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>api("/api/open",{json:{name:sel,what:b.dataset.open}}).catch(fail));
 $("fcmd").onsubmit=async e=>{e.preventDefault();const l=$("cmd").value.trim();if(!l)return;
   try{await api("/api/cmd",{json:{name:sel,line:l}});$("cmd").value="";setTimeout(poll,500)}catch(x){fail(x)}};
-$("fset").onsubmit=e=>{e.preventDefault();run({cmd:"set",name:sel,ram:$("sram").value,port:+$("sport").value,offline:$("soff").checked},"Ajustes guardados")};
+$("fset").oninput=e=>{if(e.target.id!=="sjava"&&e.target.id!=="iconfile")$("sdirty").hidden=false}; // esos dos se guardan solos
+$("fset").onsubmit=async e=>{e.preventDefault();const name=sel,values={};
+  for(const x of $("fset").querySelectorAll("[data-key]")){const v=x.type==="checkbox"?String(x.checked):x.value;if(v!==optVals[x.dataset.key])values[x.dataset.key]=v}
+  if(!await run({cmd:"set",name,ram:$("sram").value,port:+$("sport").value,geyser:+$("sgey").value,offline:$("soff").checked,gaming:$("sgame").checked,idleStop:+$("sidle").value},"Ajustes guardados"))return;
+  try{if(Object.keys(values).length)await api("/api/settings/save",{json:{name,values}});
+    if(sel!==name)return;$("sdirty").hidden=true;say("Ajustes guardados."+(running(cur())?" Reinicia el servidor para aplicarlos.":""));await loadOptions()}catch(x){fail(x)}};
+$("wlon").onchange=async e=>{const on=e.target.checked;e.target.disabled=true;
+  try{await api("/api/people/whitelist",{json:{name:sel,on}});say("Whitelist "+(on?"activada":"desactivada"))}catch(x){fail(x)}
+  e.target.disabled=false;delete seen.people;poll()};
+$("iconpick").onclick=()=>$("iconfile").click();
+$("icondel").onclick=()=>saveIcon("").catch(fail);
+$("iconfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;
+  const img=new Image();img.src=URL.createObjectURL(f);
+  try{await img.decode()}catch(x){return say("No pude abrir esa imagen",true)}finally{URL.revokeObjectURL(img.src)}
+  const c=h("canvas",{width:64,height:64}),k=Math.max(64/img.width,64/img.height); // recorta al centro, sin deformar
+  c.getContext("2d").drawImage(img,(64-img.width*k)/2,(64-img.height*k)/2,img.width*k,img.height*k);
+  saveIcon(c.toDataURL("image/png").split(",")[1]).catch(fail)};
 $("fimp").onsubmit=async e=>{e.preventDefault();const name=sel,path=$("ipath").value.trim();
   if(await ask("¿Cambiar el mundo de «"+name+"»? El actual se guarda como copia.","Importar mundo")){say("Importando…");run({cmd:"import",name,path})}};
 $("finv").onsubmit=async e=>{e.preventDefault();
@@ -553,10 +791,32 @@ async function make(form,body,msg){
   if(await run(body)){form.reset();pick(body.name)}
   b.disabled=false;
 }
+for(const x of $("fnew").edition)x.onchange=e=>{const k=e.target.value;$("vnew").classList.toggle("bedrock",k==="bedrock");$("nport").value=freePort(k)};
+$("fnew").onreset=()=>$("vnew").classList.remove("bedrock");
+$("bedup").onclick=async()=>{const b=$("bedup");b.disabled=true;say("Buscando la última versión de Bedrock…");await run({cmd:"update",name:sel});b.disabled=false};
 $("fnew").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
-  make(e.target,{cmd:"create",name:f.get("name"),kind:f.get("kind"),version:f.get("version"),ram:f.get("ram"),port:+f.get("port"),offline:f.get("offline")==="on",eula:true},"Creando: se está descargando el servidor…")};
+  make(e.target,{cmd:"create",name:f.get("name"),kind:f.get("edition")||f.get("kind"),version:f.get("edition")==="bedrock"?"latest":f.get("version"),ram:f.get("ram"),port:+f.get("port"),offline:f.get("offline")==="on",seed:f.get("seed"),world:f.get("world"),structures:f.get("structures")==="on",hardcore:f.get("hardcore")==="on",eula:true},"Creando: se está descargando el servidor…")};
 $("fzip").onsubmit=e=>{e.preventDefault();const f=new FormData(e.target);
   make(e.target,{cmd:"import-server",name:f.get("name"),path:f.get("path"),version:f.get("version"),eula:true},"Importando…")};
+$("kpick").onclick=()=>choose("kpath",false,"mrpack");$("kdpick").onclick=()=>choose("kdest",true,"mrpack");
+$("fkexp").onsubmit=async e=>{e.preventDefault();
+  try{await api("/api/pack/export",{json:{name:sel,path:$("kdest").value,withConfigs:$("kconf").checked}});await exportStatus()}catch(x){fail(x)}};
+let packName="",packTimer;
+$("fpack").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target),name=f.get("name");
+  try{await api("/api/pack/create",{json:{name,path:f.get("path"),ram:f.get("ram"),port:+f.get("port"),offline:f.get("offline")==="on",eula:true}});packName=name;await packStatus()}catch(x){fail(x)}};
+$("kcancel").onclick=()=>api("/api/pack/cancel",{json:{name:packName}}).catch(fail);
+async function packStatus(){
+  clearTimeout(packTimer);
+  const j=await api("/api/pack/status?name="+encodeURIComponent(packName));if(!j)return;
+  $("kprog").hidden=false;$("kgo").disabled=j.running;$("kcancel").hidden=!j.running;
+  $("kbar").value=j.total?j.done/j.total:0;
+  text($("ktext"),j.running?(j.total?"Descargando mods: "+size(j.done)+" de "+size(j.total):"Descargando el servidor…"):j.canceled?"Cancelado: no se ha creado nada":j.error?"No se pudo: "+j.error:j.warn.join(". "));
+  if(j.running){packTimer=setTimeout(()=>packStatus().catch(fail),500);return}
+  if(j.error||j.canceled)return;
+  $("fpack").reset();$("kprog").hidden=true;await poll();
+  if(view==="import")pick(packName);
+  say(j.warn.join(". ")+".");
+}
 $("zpick").onclick=()=>choose("zpath",false);$("xpick").onclick=()=>choose("xdest",true);
 const preset=full=>{for(const i of $("xopts").querySelectorAll("input"))i.checked=i.name==="Server"?full:!["Logs","Secrets"].includes(i.name)};
 $("xfull").onclick=()=>preset(true);$("xdata").onclick=()=>preset(false);
@@ -565,6 +825,17 @@ $("fexp").onsubmit=async e=>{e.preventDefault();
   if(opts.Secrets&&!await ask("El archivo llevará contraseñas, tokens y claves. No lo compartas.","Incluirlas"))return;
   try{await api("/api/export",{json:{name:sel,dest:$("xdest").value,opts}});await exportStatus()}catch(x){fail(x)}};
 $("xcancel").onclick=()=>api("/api/export/cancel",{json:{name:sel}}).catch(fail);
+$("fgh").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button"),name=sel,repo=$("ghrepo").value;b.disabled=true;
+  try{const r=await api("/api/mods/github"+q()+"&repo="+encodeURIComponent(repo));
+    if(sel===name)$("ghfiles").replaceChildren(h("p",{},r.repo+", versión "+r.tag+(r.pre?" (de prueba: no hay estable)":"")),...r.files.map(f=>h("div",{className:"hit"},h("div",{className:"grow"},f.name+" ",h("span",{className:"meta"},size(f.size))),h("button",{className:"btn sm",textContent:"Instalar",onclick:()=>startMods("github/install",{project:r.repo,file:f.name})}))))}
+  catch(x){fail(x)}b.disabled=false};
+$("fmods").onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector("button");b.disabled=true;try{await searchMods()}catch(x){fail(x)}b.disabled=false};
+$("mmore").onclick=()=>searchMods(true).catch(fail);
+$("mdeps").onclick=()=>startMods("deps",{});
+$("gadd").onclick=()=>startMods("geyser",{});
+$("mcheck").onclick=checkMods;
+$("mupall").onclick=()=>startMods("update",{files:Object.values(modInfo).filter(i=>i.update).map(i=>i.file)});
+$("mcancel").onclick=()=>api("/api/mods/cancel",{json:{name:sel}}).catch(fail);
 const drop=$("drop");
 $("modfile").onchange=e=>{upload([...e.target.files]);e.target.value=""};
 drop.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();$("modfile").click()}};

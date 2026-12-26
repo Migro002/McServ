@@ -2,9 +2,10 @@ package main
 
 import (
 	"crypto/rand"
-	_ "embed"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -19,6 +20,9 @@ import (
 	"strings"
 	"time"
 )
+
+//go:embed LICENSE LICENSE-lucide.txt
+var licenses embed.FS // las dos piden acompañar a cada copia del programa
 
 //go:embed index.html
 var page string
@@ -58,16 +62,18 @@ func listMods(d string, c Config) []modFile {
 	}
 	ents, _ := os.ReadDir(filepath.Join(d, c.ModsDir()))
 	for _, e := range ents {
-		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && validJar(e.Name()) {
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && validMod(e.Name()) {
 			files = append(files, modFile{e.Name(), info.Size()})
 		}
 	}
 	return files
 }
 
+var errVanilla = errors.New("este servidor es vanilla y no carga mods ni plugins: crea uno Paper o Purpur (plugins), o Fabric, Quilt, Forge o NeoForge (mods)")
+
 func addMod(d string, c Config, filename string, r io.Reader) error {
 	if c.ModsDir() == "" {
-		return fmt.Errorf("este servidor es vanilla y no carga mods ni plugins: crea uno Paper (plugins) o Fabric (mods)")
+		return errVanilla
 	}
 	if !validJar(filename) {
 		return fmt.Errorf("%q no es un .jar con nombre válido", filename)
@@ -126,6 +132,7 @@ func ui() {
 	}
 	openLog()
 	go watch()
+	go idleWatch()
 	cleanStale()
 	startGuest()
 
@@ -155,6 +162,11 @@ func ui() {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprint(w, strings.NewReplacer("__TOKEN__", token, "__VERSION__", appVersion).Replace(page))
+	})
+	mux.HandleFunc("/licencias", func(w http.ResponseWriter, r *http.Request) {
+		own, _ := licenses.ReadFile("LICENSE")
+		icons, _ := licenses.ReadFile("LICENSE-lucide.txt")
+		fmt.Fprintf(w, "mcserv\n\n%s\n\nIconos: Lucide\n\n%s", own, icons)
 	})
 	mux.HandleFunc("/api/list", guard(func(w http.ResponseWriter, r *http.Request) { reply(w, listRows()) }))
 	mux.HandleFunc("/api/info", guard(func(w http.ResponseWriter, r *http.Request) {
@@ -187,11 +199,14 @@ func ui() {
 	}))
 	extraRoutes(mux, guard, reply)
 	javaRoutes(mux, guard, reply)
+	settingsRoutes(mux, guard, reply)
+	modRoutes(mux, guard, reply)
+	packRoutes(mux, guard, reply)
 	mux.HandleFunc("/api/run", guard(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
-			Cmd, Name, RAM, Version, Path, Kind string
-			Port                                int
-			Eula, Offline                       bool
+			Cmd, Name, RAM, Version, Path, Kind, Seed, World string
+			Port, IdleStop, Geyser                           int
+			Eula, Offline, Gaming, Structures, Hardcore      bool
 		}
 		if !readBody(w, r, &q) {
 			return
@@ -203,9 +218,13 @@ func ui() {
 		args := []string{q.Cmd, q.Name}
 		port := strconv.Itoa(q.Port)
 		switch q.Cmd {
-		case "start", "stop":
+		case "start", "stop", "restart", "update":
 		case "set":
-			args = append(args, "-ram", q.RAM, "-port", port, "-offline="+strconv.FormatBool(q.Offline))
+			args = append(args, "-ram", q.RAM, "-port", port, "-offline="+strconv.FormatBool(q.Offline),
+				"-gaming="+strconv.FormatBool(q.Gaming), "-idle-stop", strconv.Itoa(q.IdleStop))
+			if q.Geyser > 0 {
+				args = append(args, "-geyser", strconv.Itoa(q.Geyser))
+			}
 		case "import-server":
 			if q.Path == "" {
 				http.Error(w, "falta la ruta", http.StatusBadRequest)
@@ -222,7 +241,8 @@ func ui() {
 			}
 			args = append(args, q.Path)
 		case "create":
-			args = append(args, "-kind", q.Kind, "-ram", q.RAM, "-port", port, "-version", q.Version, "-offline="+strconv.FormatBool(q.Offline))
+			args = append(args, "-kind", q.Kind, "-ram", q.RAM, "-port", port, "-version", q.Version, "-offline="+strconv.FormatBool(q.Offline),
+				"-seed", q.Seed, "-world", q.World, "-structures="+strconv.FormatBool(q.Structures), "-hardcore="+strconv.FormatBool(q.Hardcore))
 			if q.Eula {
 				args = append(args, "-eula")
 			}
@@ -274,13 +294,6 @@ func ui() {
 		}
 		reply(w, map[string]any{"ok": true})
 	}))
-	mux.HandleFunc("/api/mods", guard(func(w http.ResponseWriter, r *http.Request) {
-		d, c, ok := srv(w, r.URL.Query().Get("name"))
-		if !ok {
-			return
-		}
-		reply(w, map[string]any{"dir": c.ModsDir(), "files": listMods(d, c)})
-	}))
 	mux.HandleFunc("/api/mods/upload", guard(func(w http.ResponseWriter, r *http.Request) {
 		d, c, ok := srv(w, r.URL.Query().Get("name"))
 		if !ok {
@@ -294,6 +307,14 @@ func ui() {
 		mr, err := r.MultipartReader() // en streaming: no copia el jar a un temporal antes de guardarlo
 		if err != nil {
 			http.Error(w, "petición inválida", http.StatusBadRequest)
+			return
+		}
+		if c.ModsDir() == "" {
+			http.Error(w, errVanilla.Error(), http.StatusBadRequest)
+			return
+		}
+		if _, err := snapMods(d, c, "añadir archivos"); err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		n := 0
@@ -316,25 +337,6 @@ func ui() {
 			n++
 		}
 		reply(w, map[string]any{"ok": true, "n": n})
-	}))
-	mux.HandleFunc("/api/mods/delete", guard(func(w http.ResponseWriter, r *http.Request) {
-		var q struct{ Name, File string }
-		if !readBody(w, r, &q) {
-			return
-		}
-		d, c, ok := srv(w, q.Name)
-		if !ok {
-			return
-		}
-		if c.ModsDir() == "" || !validJar(q.File) {
-			http.Error(w, "petición inválida", http.StatusBadRequest)
-			return
-		}
-		if err := os.Remove(filepath.Join(d, c.ModsDir(), q.File)); err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
-			return
-		}
-		reply(w, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("/api/invites", guard(func(w http.ResponseWriter, r *http.Request) {
 		invMu.Lock()

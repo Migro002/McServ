@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -33,8 +32,6 @@ type probe struct {
 var (
 	probeMu sync.Mutex
 	probes  = map[string]*probe{}
-	doneRe  = regexp.MustCompile(`INFO\]: Done \(`)
-	stopRe  = regexp.MustCompile(`INFO\]: Stopping (the )?server`)
 )
 
 // scan lee solo lo nuevo del log, con memoria fija.
@@ -57,12 +54,13 @@ func (p *probe) scan(path string) {
 			return // línea a medias: se lee en la próxima
 		}
 		p.off += int64(len(line))
+		msg := infoMsg(string(line))
 		switch {
-		case doneRe.Match(line):
+		case strings.HasPrefix(msg, "Done ("), msg == "Server started.":
 			p.ready = true
-		case stopRe.Match(line):
+		case strings.HasPrefix(msg, "Stopping server"), strings.HasPrefix(msg, "Server stop requested"), strings.HasPrefix(msg, "Stopping the server"):
 			p.stopping = true
-		case strings.Contains(string(line), "Starting minecraft server version"):
+		case strings.HasPrefix(msg, "Starting minecraft server version"):
 			p.ready, p.stopping = false, false
 		}
 	}

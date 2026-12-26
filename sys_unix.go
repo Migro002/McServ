@@ -38,7 +38,7 @@ func dataHome() string {
 
 // launch arranca java. Su consola es una tubería con nombre que la interfaz escribe; se abre
 // en lectura y escritura para que java no vea fin de archivo cuando nadie escribe.
-func launch(d string, c Config, java string, args []string) (int, error) {
+func launch(d, java string, args []string, low bool) (int, error) {
 	log, err := os.OpenFile(filepath.Join(d, "latest.out"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, err
@@ -54,11 +54,18 @@ func launch(d string, c Config, java string, args []string) (int, error) {
 		return 0, err
 	}
 	defer in.Close()
-	p := exec.Command(java, append(args, "-Xms"+c.RAM, "-Xmx"+c.RAM, "-jar", "server.jar", "nogui")...)
+	p := exec.Command(java, args...)
+	if low { // nice se convierte en java: mismo PID, y todos sus hilos nacen ya con menos prioridad
+		p = exec.Command("nice", append([]string{"-n", "10", java}, args...)...)
+	}
 	p.Dir, p.Stdin, p.Stdout, p.Stderr = d, in, log, log
 	p.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // sigue vivo al cerrar la terminal
 	if err := p.Start(); err != nil {
 		return 0, err
+	}
+	if low {
+		// en Linux cada sesión puede ir en su propio grupo de reparto, donde nice solo cuenta por dentro
+		os.WriteFile(fmt.Sprintf("/proc/%d/autogroup", p.Process.Pid), []byte("10"), 0)
 	}
 	return p.Process.Pid, os.WriteFile(filepath.Join(d, "mcserv.pid"), []byte(strconv.Itoa(p.Process.Pid)), 0o644)
 }
@@ -152,14 +159,14 @@ func openPath(p string) error { return detach(exec.Command("xdg-open", p)) }
 func openBrowser() { openPath("http://" + uiAddr) } // sin xdg-open basta abrir la URL a mano
 
 // pickPath abre el diálogo nativo (KDE o GTK). "" si se cancela.
-func pickPath(save bool, suggest string) (string, error) {
+func pickPath(save bool, suggest, ext string) (string, error) {
 	var cmd *exec.Cmd
 	if p, err := exec.LookPath("kdialog"); err == nil {
 		op := "--getopenfilename"
 		if save {
 			op = "--getsavefilename"
 		}
-		cmd = exec.Command(p, op, suggest, "*.zip")
+		cmd = exec.Command(p, op, suggest, "*."+ext)
 	} else if p, err := exec.LookPath("zenity"); err == nil {
 		args := []string{"--file-selection", "--filename=" + suggest}
 		if save {

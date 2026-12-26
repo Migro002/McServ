@@ -12,8 +12,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 export CGO_ENABLED=0 GOARCH=amd64
 GOOS=linux go build -trimpath -ldflags="-s -w" -o "$tmp/mcserv" .
 GOOS=windows go build -trimpath -ldflags="-s -w" -o "$tmp/mcserv-cli.exe" .
-cp LICENSE-lucide.txt "$tmp"
-tar -C "$tmp" --owner=0 --group=0 -czf "$out/mcserv-$v-linux.tar.gz" mcserv LICENSE-lucide.txt
-(cd "$tmp" && zip -qX w.zip mcserv-cli.exe LICENSE-lucide.txt)
+tar -C "$tmp" --owner=0 --group=0 -czf "$out/mcserv-$v-linux.tar.gz" mcserv
+(cd "$tmp" && zip -qX w.zip mcserv-cli.exe)
 mv "$tmp/w.zip" "$out/mcserv-$v-windows.zip"
 ls -l "$out"

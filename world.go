@@ -69,11 +69,21 @@ func tryImportWorld(d, src string) error {
 	if err != nil {
 		return err
 	}
+	c, _ := tryCfg(d)
 	w := findWorld(stage)
 	if w == "" {
-		return fmt.Errorf("no encontré level.dat: ¿es un mundo de Minecraft Java?")
+		return fmt.Errorf("no encontré level.dat: ¿es un mundo de Minecraft?")
+	}
+	if _, e := os.Stat(filepath.Join(w, "db")); (e == nil) != (c.Kind == bedrock) { // Bedrock guarda el mundo en una base de datos
+		return fmt.Errorf("ese mundo es de la otra edición: los de Java y Bedrock no son compatibles")
 	}
 	dst, stamp := filepath.Join(d, "world"), ".bak-"+time.Now().Format("20060102-150405")
+	if c.Kind == bedrock {
+		dst = filepath.Join(d, "worlds", "world")
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
+		}
+	}
 	var moves [][2]string
 	for _, dim := range dims {
 		if _, err := os.Stat(dst + dim); err == nil {

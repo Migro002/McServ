@@ -164,9 +164,13 @@ func extraRoutes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFu
 		var q struct {
 			Save bool
 			Name string
+			Ext  string // "zip" o "mrpack"
 		}
 		if !readBody(w, r, &q) {
 			return
+		}
+		if q.Ext != "mrpack" {
+			q.Ext = "zip"
 		}
 		home, _ := os.UserHomeDir()
 		dir := home
@@ -177,11 +181,11 @@ func extraRoutes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFu
 		}
 		suggest := dir + string(os.PathSeparator)
 		if q.Save && validName(q.Name) {
-			suggest += q.Name + "-" + time.Now().Format("20060102-1504") + ".zip"
+			suggest += q.Name + "-" + time.Now().Format("20060102-1504") + "." + q.Ext
 		}
 		path := suggest
 		if r.URL.Query().Get("suggest") == "" {
-			p, err := pickPath(q.Save, suggest)
+			p, err := pickPath(q.Save, suggest, q.Ext)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return

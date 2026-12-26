@@ -1,18 +1,25 @@
 # McServ
 
-McServ es una aplicación para crear y administrar servidores de **Minecraft Java** desde una interfaz web local y, cuando corresponda, desde la terminal.
+McServ es una aplicación para crear y administrar servidores de **Minecraft Java y Bedrock** desde una interfaz web local y, cuando corresponda, desde la terminal.
 
 El proyecto está en desarrollo. La versión para Windows es experimental.
 
 ## Funciones
 
 - Detectar los Java instalados, instalar el que pide cada versión de Minecraft (Eclipse Temurin) y elegir uno por servidor.
-- Crear servidores Vanilla, Paper (plugins) y Fabric (mods).
+- Crear servidores Vanilla, con plugins (Paper, Purpur) y con mods (Fabric, Quilt, Forge, NeoForge).
+- Crear servidores Bedrock (móvil, consola y Windows) con el servidor oficial de Mojang y actualizarlos.
+- Dejar entrar a jugadores de Bedrock en un servidor Java (Paper, Purpur o Fabric) con Geyser y Floodgate.
+- Instalar mods y plugins publicados en GitHub Releases, con comprobación SHA-256.
 - Elegir la versión de Minecraft, la memoria RAM y el puerto.
-- Iniciar, detener y consultar servidores.
-- Importar mundos desde una carpeta o un archivo `.zip`.
+- Cambiar las opciones de `server.properties` (dificultad, mensaje, icono, distancias…) desde la interfaz, mostrando las de cada versión.
+- Administrar la whitelist, los administradores y los jugadores e IP bloqueados, y expulsar jugadores.
+- Reducir lo que gasta el servidor mientras juegas en el mismo PC, y apagarlo solo cuando se queda vacío.
+- Iniciar, detener, reiniciar y consultar servidores.
+- Importar mundos desde una carpeta, un archivo `.zip` o un `.mcworld`.
 - Exportar servidores a `.zip`, seleccionando qué contenido incluir, y volver a importarlos.
-- Administrar archivos `.jar` de mods y plugins desde la interfaz.
+- Buscar mods y plugins en Modrinth, instalarlos con sus dependencias, actualizarlos, desactivarlos y volver a una copia anterior. También se pueden añadir archivos `.jar` propios.
+- Crear un servidor desde un modpack `.mrpack` de Modrinth y exportar los mods de un servidor como `.mrpack`.
 - Crear invitaciones para que otras personas puedan encender un servidor.
 - Consultar jugadores y guardar copias de sus datos de inventario al entrar, salir o morir.
 - Restaurar una copia del inventario de un jugador desconectado.
@@ -51,7 +58,7 @@ La versión de Windows es experimental; pueden existir errores o diferencias res
 
 ## Requisitos
 
-- Java compatible con la versión de Minecraft que quieras ejecutar. Si no lo tienes, McServ puede instalarlo desde la sección **Java**.
+- Para servidores Java, un Java compatible con la versión de Minecraft que quieras ejecutar. Bedrock no lo necesita, pero solo funciona en Linux y Windows de 64 bits (x86). Si no lo tienes, McServ puede instalarlo desde la sección **Java**.
 - Conexión a Internet para descargar los archivos del servidor al crearlo y para instalar Java.
 - En Linux, `xdg-open` es opcional y permite que McServ abra automáticamente la interfaz en el navegador.
 - Para compilar desde el código fuente: Go 1.21 o posterior.
@@ -106,10 +113,17 @@ Crear un servidor Paper:
 ./mcserv create plugins -kind paper -version latest -ram 4G -port 25566 -eula
 ```
 
-Crear un servidor Fabric:
+Crear un servidor Fabric (o `quilt`, `forge`, `neoforge`; y `purpur` en vez de `paper`):
 
 ```bash
 ./mcserv create mods -kind fabric -version latest -ram 4G -port 25567 -eula
+```
+
+Crear un servidor Bedrock (siempre la última versión) y actualizarlo cuando salga otra:
+
+```bash
+./mcserv create bedrock -kind bedrock -port 19132 -eula
+./mcserv update bedrock
 ```
 
 Listar servidores:
@@ -124,17 +138,24 @@ Ver la versión de McServ (también aparece en la interfaz, junto al nombre):
 ./mcserv version
 ```
 
-Iniciar y detener:
+Iniciar, detener y reiniciar:
 
 ```bash
 ./mcserv start supervivencia
 ./mcserv stop supervivencia
+./mcserv restart supervivencia
 ```
 
 Cambiar RAM o puerto:
 
 ```bash
 ./mcserv set supervivencia -ram 4G -port 25568
+```
+
+Activar «Juego en este PC» y apagarlo tras 15 minutos sin jugadores (esto último, con McServ abierto):
+
+```bash
+./mcserv set supervivencia -gaming -idle-stop 15
 ```
 
 Importar un mundo desde una carpeta o ZIP:
@@ -202,7 +223,7 @@ go vet ./...
 
 ## Publicar una versión
 
-1. Cambia `appVersion` en `main.go`. Es la misma que la etiqueta de GitHub, por ejemplo `v0.2.0-beta.2`.
+1. Cambia `appVersion` en `main.go`. Es la misma que la etiqueta de GitHub, por ejemplo `v0.2.0-beta.3`.
 2. Ejecuta `sh publicar.sh` en Linux (necesita Go y `zip`). Prueba el código y deja los paquetes en `dist/<versión>/`.
 3. Crea la publicación en GitHub con esa etiqueta y adjunta los paquetes.
 

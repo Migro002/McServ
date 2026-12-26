@@ -27,6 +27,7 @@ const (
 	hostCmd         = "__host"
 	detachedProcess = 0x00000008
 	noWindow        = 0x08000000
+	belowNormal     = 0x00004000
 	queryLimited    = 0x1000
 	stillActive     = 259
 )
@@ -57,12 +58,12 @@ func dataHome() string {
 }
 
 // launch crea el anfitrión y espera a que confirme que java arrancó.
-func launch(d string, c Config, java string, args []string) (int, error) {
+func launch(d, java string, args []string, low bool) (int, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return 0, err
 	}
-	p := exec.Command(exe, append([]string{hostCmd, d, c.RAM, java}, args...)...)
+	p := exec.Command(exe, append([]string{hostCmd, d, strconv.FormatBool(low), java}, args...)...)
 	p.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | syscall.CREATE_NEW_PROCESS_GROUP}
 	out, err := p.StdoutPipe()
 	if err != nil {
@@ -84,10 +85,10 @@ func launch(d string, c Config, java string, args []string) (int, error) {
 
 // host vive mientras viva el servidor. Responde a launch con el PID o con el error.
 func host(args []string) {
-	if len(args) < 3 || !validRAM(args[1]) {
+	if len(args) < 3 {
 		os.Exit(2)
 	}
-	d, ram, java := args[0], args[1], args[2]
+	d, low, java := args[0], args[1] == "true", args[2]
 	log, err := os.OpenFile(filepath.Join(d, "latest.out"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	check := func(err error) {
 		if err != nil {
@@ -102,10 +103,13 @@ func host(args []string) {
 	rand.Read(key)
 	token := hex.EncodeToString(key)
 
-	// UTF-8 explícito: sin esto los acentos salen rotos en la consola
-	p := exec.Command(java, append(args[3:], "-Xms"+ram, "-Xmx"+ram, "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-jar", "server.jar", "nogui")...)
+	p := exec.Command(java, args[3:]...)
 	p.Dir, p.Stdout, p.Stderr = d, log, log
-	p.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: noWindow}
+	flags := uint32(noWindow)
+	if low {
+		flags |= belowNormal
+	}
+	p.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}
 	in, err := p.StdinPipe()
 	check(err)
 	check(p.Start())
@@ -286,14 +290,14 @@ func powershell(script string, env ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-func pickPath(save bool, suggest string) (string, error) {
+func pickPath(save bool, suggest, ext string) (string, error) {
 	kind := "OpenFileDialog"
 	if save {
 		kind = "SaveFileDialog"
 	}
 	out, err := powershell("Add-Type -AssemblyName System.Windows.Forms;$f=New-Object System.Windows.Forms."+kind+
-		";$f.Filter='ZIP|*.zip';$f.InitialDirectory=$env:MCDIR;$f.FileName=$env:MCFILE;if($f.ShowDialog() -eq 'OK'){$f.FileName}",
-		"MCDIR="+filepath.Dir(suggest), "MCFILE="+strings.TrimPrefix(filepath.Base(suggest), `\`))
+		";$f.Filter='*.'+$env:MCEXT+'|*.'+$env:MCEXT;$f.InitialDirectory=$env:MCDIR;$f.FileName=$env:MCFILE;if($f.ShowDialog() -eq 'OK'){$f.FileName}",
+		"MCEXT="+ext, "MCDIR="+filepath.Dir(suggest), "MCFILE="+strings.TrimPrefix(filepath.Base(suggest), `\`))
 	if err != nil {
 		return "", errors.New("no pude abrir el diálogo: escribe la ruta a mano")
 	}

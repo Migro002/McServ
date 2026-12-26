@@ -38,12 +38,14 @@ var (
 	textRe    = regexp.MustCompile(`(?i)\.(properties|ya?ml|toml|conf|cfg|ini|json5?|txt)$`)
 	// shortcut: solo claves con nombre reconocible y una por línea; un plugin puede guardar secretos de otra forma.
 	secretRe = regexp.MustCompile(`(?im)^([ \t-]*["']?[\w.-]*(?:password|passwd|secret|token|api[-_]?key|webhook)[\w.-]*["']?[ \t]*[:=])([^\r\n]*)`)
+	inlineRe = regexp.MustCompile(`(?i)("[\w.-]*(?:password|passwd|secret|token|api[-_]?key|webhook)[\w.-]*"\s*:\s*)"(?:[^"\\\r\n]|\\.)*"`) // JSON escrito en una sola línea
 	passRe   = regexp.MustCompile(`(?i)(password|passwd|secret|token|api[-_]?key|webhook)["']?[ \t]*[:=]$`)
 	numRe    = regexp.MustCompile(`^-?\d+,?$`)
 	plainRe  = regexp.MustCompile(`^(true|false|null|-?\d+)?,?$|^[\[{]`)
 )
 
 func redact(path string, b []byte) []byte {
+	b = inlineRe.ReplaceAll(b, []byte(`$1""`))
 	return secretRe.ReplaceAllFunc(b, func(m []byte) []byte {
 		g := secretRe.FindSubmatch(m)
 		val := strings.TrimSpace(string(g[2]))
@@ -76,15 +78,15 @@ func wanted(rel string, o exportOpts, worlds map[string]bool) bool {
 		base == ".console_history" || base == "mcserv.javapath" || base == manifestName,
 		strings.HasSuffix(base, ".tmp"), strings.HasSuffix(base, ".part"), strings.HasSuffix(base, ".lock"),
 		strings.Contains(low, "/cache/"), strings.Contains(low, "/.cache/"), strings.Contains(low, "/.paper-remapped/"),
-		top == ".fabric", top == ".import-tmp", top == ".mixin.out":
+		top == ".fabric", top == ".import-tmp", top == modStage, top == ".mixin.out":
 		return false
 	case !o.Secrets && keyFileRe.MatchString(rel):
 		return false
-	case top == "server.jar" || top == "libraries" || top == "versions" || !nested && strings.HasSuffix(top, ".jar"):
+	case top == "server.jar" || top == "bedrock_server" || top == "bedrock_server.exe" || top == "definitions" || top == "profanity_filter.wlist" || top == "libraries" || top == "versions" || !nested && strings.HasSuffix(top, ".jar"):
 		return o.Server
-	case top == "respaldos" || top == "players.json" || strings.Contains(top, ".bak-"):
+	case top == "respaldos" || top == modSnaps || top == "players.json" || strings.Contains(top, ".bak-"):
 		return o.Backups
-	case top == "plugins" || top == "mods":
+	case top == "plugins" || top == "mods" || top == "behavior_packs" || top == "resource_packs":
 		return o.Addons
 	case top == "logs" || top == "crash-reports" || strings.HasSuffix(base, ".log") || rel == "latest.out" || rel == "previous.out":
 		return o.Logs
@@ -98,7 +100,7 @@ func wanted(rel string, o exportOpts, worlds map[string]bool) bool {
 
 func worldDirs(d string) map[string]bool {
 	l := levelName(d)
-	m := map[string]bool{l: true, l + "_nether": true, l + "_the_end": true}
+	m := map[string]bool{"worlds": true, l: true, l + "_nether": true, l + "_the_end": true}
 	ents, _ := os.ReadDir(d)
 	for _, e := range ents {
 		if _, err := os.Stat(filepath.Join(d, e.Name(), "level.dat")); err == nil {
@@ -148,6 +150,47 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// checkDest valida dónde se va a guardar una exportación de d.
+func checkDest(d, dest, ext string) (string, error) {
+	dest = expandHome(dest)
+	if !filepath.IsAbs(dest) || !strings.HasSuffix(strings.ToLower(dest), ext) {
+		return "", fmt.Errorf("el destino debe ser una ruta completa terminada en %s", ext)
+	}
+	if rel, e := filepath.Rel(d, dest); e == nil && !strings.HasPrefix(rel, "..") {
+		return "", fmt.Errorf("elige un destino fuera de la carpeta del servidor")
+	}
+	if _, e := os.Lstat(dest); e == nil {
+		return "", fmt.Errorf("%s ya existe: elige otro nombre", dest)
+	}
+	return dest, nil
+}
+
+// zipTo escribe un zip en un temporal y lo pone en dest solo si fill termina bien.
+func zipTo(dest string, fill func(*zip.Writer) error) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.part") // nace con permisos 0600
+	if err != nil {
+		return err
+	}
+	defer func() { tmp.Close(); os.Remove(tmp.Name()) }() // tras el rename no hay nada que borrar
+	z := zip.NewWriter(tmp)
+	if err := fill(z); err != nil {
+		return err
+	}
+	if err := z.Close(); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil { // Windows no deja renombrar un archivo abierto
+		return err
+	}
+	if _, e := os.Lstat(dest); e == nil {
+		return fmt.Errorf("%s ya existe: elige otro nombre", dest)
+	}
+	return os.Rename(tmp.Name(), dest)
+}
+
 // exportServer crea dest. progress recibe (bytes leídos, total). Devuelve avisos.
 // Si falla o se cancela no queda ningún archivo.
 func exportServer(ctx context.Context, d, dest string, o exportOpts, progress func(done, total int64)) (warn []string, err error) {
@@ -155,15 +198,8 @@ func exportServer(ctx context.Context, d, dest string, o exportOpts, progress fu
 	if err != nil {
 		return nil, err
 	}
-	dest = expandHome(dest)
-	if !filepath.IsAbs(dest) || !strings.HasSuffix(strings.ToLower(dest), ".zip") {
-		return nil, fmt.Errorf("el destino debe ser una ruta completa terminada en .zip")
-	}
-	if rel, e := filepath.Rel(d, dest); e == nil && !strings.HasPrefix(rel, "..") {
-		return nil, fmt.Errorf("elige un destino fuera de la carpeta del servidor")
-	}
-	if _, e := os.Lstat(dest); e == nil {
-		return nil, fmt.Errorf("%s ya existe: elige otro nombre", dest)
+	if dest, err = checkDest(d, dest, ".zip"); err != nil {
+		return nil, err
 	}
 	unlock, err := lock(d)
 	if err != nil {
@@ -211,77 +247,60 @@ func exportServer(ctx context.Context, d, dest string, o exportOpts, progress fu
 		return nil, err
 	}
 
-	tmp, err := os.CreateTemp(filepath.Dir(dest), filepath.Base(dest)+".*.part") // nace con permisos 0600
-	if err != nil {
-		return nil, err
-	}
-	defer func() { tmp.Close(); os.Remove(tmp.Name()) }() // tras el rename no hay nada que borrar
-
-	z := zip.NewWriter(tmp)
-	m, err := z.Create(manifestName)
-	if err != nil {
-		return nil, err
-	}
-	if err := json.NewEncoder(m).Encode(exportInfo{1, filepath.Base(d), mcVersion(d, c), levelName(d), time.Now(), o.Secrets}); err != nil {
-		return nil, err
-	}
-	var done int64
-	buf := make([]byte, 128<<10)
-	count := func(n int64) { done += n; progress(done, total) }
-	for _, f := range files {
-		h := &zip.FileHeader{Name: f.rel, Method: zip.Deflate, Modified: time.Now()}
-		if f.rel == "mcserv.json" { // la ruta del Java elegido es de este equipo y puede llevar el nombre de usuario
-			shared := c
-			shared.JavaPath = ""
+	return warn, zipTo(dest, func(z *zip.Writer) error {
+		m, err := z.Create(manifestName)
+		if err != nil {
+			return err
+		}
+		if err := json.NewEncoder(m).Encode(exportInfo{1, filepath.Base(d), mcVersion(d, c), levelName(d), time.Now(), o.Secrets}); err != nil {
+			return err
+		}
+		var done int64
+		buf := make([]byte, 128<<10)
+		count := func(n int64) { done += n; progress(done, total) }
+		for _, f := range files {
+			h := &zip.FileHeader{Name: f.rel, Method: zip.Deflate, Modified: time.Now()}
+			if f.rel == "mcserv.json" { // la ruta del Java elegido es de este equipo y puede llevar el nombre de usuario
+				shared := c
+				shared.JavaPath = ""
+				w, err := z.CreateHeader(h)
+				if err != nil {
+					return err
+				}
+				if err := json.NewEncoder(w).Encode(shared); err != nil {
+					return err
+				}
+				count(f.size)
+				continue
+			}
+			switch strings.ToLower(filepath.Ext(f.rel)) {
+			case ".mca", ".mcc", ".jar", ".zip", ".gz", ".dat", ".png": // ya vienen comprimidos: recomprimir gasta CPU
+				h.Method = zip.Store
+			}
 			w, err := z.CreateHeader(h)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			if err := json.NewEncoder(w).Encode(shared); err != nil {
-				return nil, err
+			in, err := os.Open(f.path)
+			if err != nil {
+				return err
 			}
-			count(f.size)
-			continue
-		}
-		switch strings.ToLower(filepath.Ext(f.rel)) {
-		case ".mca", ".mcc", ".jar", ".zip", ".gz", ".dat", ".png": // ya vienen comprimidos: recomprimir gasta CPU
-			h.Method = zip.Store
-		}
-		w, err := z.CreateHeader(h)
-		if err != nil {
-			return nil, err
-		}
-		in, err := os.Open(f.path)
-		if err != nil {
-			return nil, err
-		}
-		var r io.Reader = ctxReader{ctx, in, count}
-		if !o.Secrets && textRe.MatchString(f.rel) && f.size < 2<<20 && !worlds[strings.Split(f.rel, "/")[0]] {
-			var b []byte
-			if b, err = io.ReadAll(r); err == nil {
-				_, err = w.Write(redact(f.rel, b))
+			var r io.Reader = ctxReader{ctx, in, count}
+			if !o.Secrets && textRe.MatchString(f.rel) && f.size < 2<<20 && !worlds[strings.Split(f.rel, "/")[0]] {
+				var b []byte
+				if b, err = io.ReadAll(r); err == nil {
+					_, err = w.Write(redact(f.rel, b))
+				}
+			} else {
+				_, err = io.CopyBuffer(w, r, buf)
 			}
-		} else {
-			_, err = io.CopyBuffer(w, r, buf)
+			in.Close()
+			if err != nil {
+				return err
+			}
 		}
-		in.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	if err := z.Close(); err != nil {
-		return nil, err
-	}
-	if err := tmp.Sync(); err != nil {
-		return nil, err
-	}
-	if err := tmp.Close(); err != nil { // Windows no deja renombrar un archivo abierto
-		return nil, err
-	}
-	if _, e := os.Lstat(dest); e == nil {
-		return nil, fmt.Errorf("%s ya existe: elige otro nombre", dest)
-	}
-	return warn, os.Rename(tmp.Name(), dest)
+		return nil
+	})
 }
 
 func readExportInfo(src string) (i exportInfo, err error) {
@@ -337,10 +356,11 @@ func importServer(name, src, version string) (notes []string, err error) {
 	if err := checkCfg(c); err != nil {
 		return nil, err
 	}
-	used := map[int]bool{}
-	for _, r := range listRows() {
-		used[r.Port] = true
+	used := usedPorts()
+	for c.Geyser > 0 && c.Geyser < 65535 && used[c.Geyser] {
+		c.Geyser++
 	}
+	used[c.Geyser] = true
 	if old := c.Port; used[old] {
 		for c.Port < 65535 && used[c.Port] {
 			c.Port++
@@ -350,20 +370,18 @@ func importServer(name, src, version string) (notes []string, err error) {
 	if version == "" {
 		version = info.Version
 	}
-	jar := filepath.Join(stage, "server.jar")
-	if _, e := os.Stat(jar); e != nil {
+	c.JavaPath = "" // la ruta de otro equipo no vale aquí, y un zip no decide qué se ejecuta
+	if _, e := runArgs(stage, c); e != nil {
 		if version == "" {
-			return nil, fmt.Errorf("la exportación no trae server.jar ni su versión: elige una versión de Minecraft")
+			return nil, fmt.Errorf("la exportación no trae el servidor ni su versión: elige una versión de Minecraft")
 		}
-		kind := c.Kind
-		if kind == "" {
-			kind = "vanilla"
+		if version != info.Version {
+			c.Loader = "" // era para la otra versión
 		}
-		if c.Version, c.Java, err = download(kind, version, jar); err != nil {
+		if err := install(context.Background(), stage, &c, version); err != nil {
 			return nil, err
 		}
 	}
-	c.JavaPath = "" // la ruta de otro equipo no vale aquí, y un zip no decide qué se ejecuta
 	saveCfg(stage, c)
 	if l := info.Level; l != "" && !strings.ContainsAny(l, "/\\\r\n") && l != ".." {
 		pp := filepath.Join(stage, "server.properties")

@@ -209,10 +209,13 @@ func TestPaperAndFabricURL(t *testing.T) {
 	if _, err := paperURL("1.0"); err == nil {
 		t.Errorf("versión inexistente debía fallar")
 	}
-	if u, err := fabricURL("26.1"); err != nil || u != ts.URL+"/fabric/versions/loader/26.1/0.19.2/1.1.0/server/jar" {
+	if u, err := fabricURL("26.1", ""); err != nil || u != ts.URL+"/fabric/versions/loader/26.1/0.19.2/1.1.0/server/jar" {
 		t.Errorf("fabric: %q %v", u, err)
 	}
-	if _, err := fabricURL("1.0"); err == nil {
+	if u, _ := fabricURL("26.1", "0.18.0"); u != ts.URL+"/fabric/versions/loader/26.1/0.18.0/1.1.0/server/jar" {
+		t.Errorf("fabric con cargador elegido: %q", u)
+	}
+	if _, err := fabricURL("1.0", ""); err == nil {
 		t.Errorf("fabric sin esa versión debía fallar")
 	}
 }
