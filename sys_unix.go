@@ -38,7 +38,7 @@ func dataHome() string {
 
 // launch arranca java. Su consola es una tubería con nombre que la interfaz escribe; se abre
 // en lectura y escritura para que java no vea fin de archivo cuando nadie escribe.
-func launch(d string, c Config) (int, error) {
+func launch(d string, c Config, java string, args []string) (int, error) {
 	log, err := os.OpenFile(filepath.Join(d, "latest.out"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return 0, err
@@ -54,7 +54,7 @@ func launch(d string, c Config) (int, error) {
 		return 0, err
 	}
 	defer in.Close()
-	p := exec.Command("java", "-Xms"+c.RAM, "-Xmx"+c.RAM, "-jar", "server.jar", "nogui")
+	p := exec.Command(java, append(args, "-Xms"+c.RAM, "-Xmx"+c.RAM, "-jar", "server.jar", "nogui")...)
 	p.Dir, p.Stdin, p.Stdout, p.Stderr = d, in, log, log
 	p.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // sigue vivo al cerrar la terminal
 	if err := p.Start(); err != nil {
@@ -133,6 +133,10 @@ func totalMemory() int64 {
 	n, _ := strconv.ParseInt(f[1], 10, 64)
 	return n << 10
 }
+
+func javaDirs() []string { return []string{"/usr/lib/jvm/*", "/usr/lib64/jvm/*"} }
+
+func hideWindow(*exec.Cmd) {}
 
 // start sin esperar, recogiendo el proceso para no dejar zombis.
 func detach(cmd *exec.Cmd) error {

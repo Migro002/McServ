@@ -6,6 +6,7 @@ El proyecto está en desarrollo. La versión para Windows es experimental.
 
 ## Funciones
 
+- Detectar los Java instalados, instalar el que pide cada versión de Minecraft (Eclipse Temurin) y elegir uno por servidor.
 - Crear servidores Vanilla, Paper (plugins) y Fabric (mods).
 - Elegir la versión de Minecraft, la memoria RAM y el puerto.
 - Iniciar, detener y consultar servidores.
@@ -29,7 +30,7 @@ En cada versión encontrarás los paquetes disponibles para cada sistema operati
 
 ### Linux
 
-1. Descarga `mcserv-beta1-linux.tar.gz` desde la publicación correspondiente.
+1. Descarga el archivo que termina en `-linux.tar.gz` desde la publicación correspondiente.
 2. Extrae el archivo.
 3. Abre una terminal dentro de la carpeta extraída.
 4. Ejecuta:
@@ -41,7 +42,7 @@ En cada versión encontrarás los paquetes disponibles para cada sistema operati
 
 ### Windows (experimental)
 
-1. Descarga `mcserv-beta1-windows.zip` desde la publicación correspondiente.
+1. Descarga el archivo que termina en `-windows.zip` desde la publicación correspondiente.
 2. Extrae el ZIP.
 3. Ejecuta `mcserv-cli.exe`.
 4. No cierres la ventana mientras estés usando McServ.
@@ -50,12 +51,12 @@ La versión de Windows es experimental; pueden existir errores o diferencias res
 
 ## Requisitos
 
-- Java compatible con la versión de Minecraft que quieras ejecutar.
-- Conexión a Internet para descargar los archivos del servidor al crearlo.
+- Java compatible con la versión de Minecraft que quieras ejecutar. Si no lo tienes, McServ puede instalarlo desde la sección **Java**.
+- Conexión a Internet para descargar los archivos del servidor al crearlo y para instalar Java.
 - En Linux, `xdg-open` es opcional y permite que McServ abra automáticamente la interfaz en el navegador.
 - Para compilar desde el código fuente: Go 1.21 o posterior.
 
-La versión de Java necesaria depende de la versión de Minecraft. Para Minecraft 26.1 o posterior, las notas de esta versión indican que se necesita Java 25.
+La versión de Java necesaria depende de la versión de Minecraft. Minecraft 26.1 o posterior necesita Java 25; de 1.20.5 a 1.21.11, Java 21; de 1.17 a 1.20.4, Java 17; las anteriores, Java 8.
 
 ## Compilar desde el código fuente
 
@@ -115,6 +116,12 @@ Listar servidores:
 
 ```bash
 ./mcserv list
+```
+
+Ver la versión de McServ (también aparece en la interfaz, junto al nombre):
+
+```bash
+./mcserv version
 ```
 
 Iniciar y detener:
@@ -193,9 +200,15 @@ Comprobar estáticamente:
 go vet ./...
 ```
 
+## Publicar una versión
+
+1. Cambia `appVersion` en `main.go`. Es la misma que la etiqueta de GitHub, por ejemplo `v0.2.0-beta.2`.
+2. Ejecuta `sh publicar.sh` en Linux (necesita Go y `zip`). Prueba el código y deja los paquetes en `dist/<versión>/`.
+3. Crea la publicación en GitHub con esa etiqueta y adjunta los paquetes.
+
 ## Licencia
 
-Este proyecto se distribuye bajo la licencia [MIT](LICENSE).
+Este proyecto se distribuye bajo la licencia [MIT](LICENSE). Los iconos son de [Lucide](https://lucide.dev), con su propia [licencia](LICENSE-lucide.txt).
 
 ## Aviso
 

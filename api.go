@@ -5,9 +5,11 @@ package main
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -57,20 +59,39 @@ func cleanStale() {
 	}
 }
 
-func startExport(name, d, dest string, o exportOpts) bool {
+var (
+	errBusy       = errors.New("ya hay una operación igual en curso")
+	errBadRequest = errors.New("petición inválida")
+)
+
+func cutJava(key string) (string, bool) { return strings.CutPrefix(key, "java/") }
+
+func anyRunning(prefix string) bool {
 	jobMu.Lock()
 	defer jobMu.Unlock()
-	if j := jobs[name]; j != nil && j.Running {
+	for k, j := range jobs {
+		if j.Running && strings.HasPrefix(k, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// startJob corre una tarea larga en segundo plano, con progreso y cancelación.
+func startJob(key, dest string, run func(context.Context, func(int64, int64)) ([]string, error)) bool {
+	jobMu.Lock()
+	defer jobMu.Unlock()
+	if j := jobs[key]; j != nil && j.Running {
 		return false
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	j := &job{Running: true, Dest: expandHome(dest), cancel: cancel}
-	jobs[name] = j
+	j := &job{Running: true, Dest: dest, cancel: cancel}
+	jobs[key] = j
 	jobWG.Add(1)
 	go func() {
 		defer jobWG.Done()
 		defer cancel()
-		warn, err := exportServer(ctx, d, dest, o, func(done, total int64) {
+		warn, err := run(ctx, func(done, total int64) {
 			jobMu.Lock()
 			j.Done, j.Total = done, total
 			jobMu.Unlock()
@@ -81,13 +102,22 @@ func startExport(name, d, dest string, o exportOpts) bool {
 		j.Canceled = errors.Is(err, context.Canceled)
 		if err != nil && !j.Canceled {
 			j.Error = err.Error()
+			log.Println(key+":", err)
 		}
 	}()
 	return true
 }
 
-// cancelExports espera a que se borren los .part antes de cerrar.
-func cancelExports() {
+func cancelJob(key string) {
+	jobMu.Lock()
+	defer jobMu.Unlock()
+	if j := jobs[key]; j != nil {
+		j.cancel()
+	}
+}
+
+// cancelJobs espera a que cada tarea limpie antes de cerrar.
+func cancelJobs() {
 	jobMu.Lock()
 	for _, j := range jobs {
 		j.cancel()
@@ -109,7 +139,9 @@ func extraRoutes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFu
 		if !ok {
 			return
 		}
-		if !startExport(q.Name, d, q.Dest, q.Opts) {
+		if !startJob("export/"+q.Name, expandHome(q.Dest), func(ctx context.Context, progress func(int64, int64)) ([]string, error) {
+			return exportServer(ctx, d, q.Dest, q.Opts, progress)
+		}) {
 			http.Error(w, "ya se está exportando", http.StatusConflict)
 			return
 		}
@@ -118,18 +150,14 @@ func extraRoutes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFu
 	mux.HandleFunc("/api/export/status", guard(func(w http.ResponseWriter, r *http.Request) {
 		jobMu.Lock()
 		defer jobMu.Unlock()
-		reply(w, jobs[r.URL.Query().Get("name")])
+		reply(w, jobs["export/"+r.URL.Query().Get("name")])
 	}))
 	mux.HandleFunc("/api/export/cancel", guard(func(w http.ResponseWriter, r *http.Request) {
 		var q struct{ Name string }
 		if !readBody(w, r, &q) {
 			return
 		}
-		jobMu.Lock()
-		defer jobMu.Unlock()
-		if j := jobs[q.Name]; j != nil {
-			j.cancel()
-		}
+		cancelJob("export/" + q.Name)
 		reply(w, map[string]any{"ok": true})
 	}))
 	mux.HandleFunc("/api/pick", guard(func(w http.ResponseWriter, r *http.Request) {

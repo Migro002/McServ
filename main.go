@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -23,6 +24,9 @@ type Config struct {
 	Offline bool   `json:"offline"`           // no premium: online-mode=false
 	Kind    string `json:"kind,omitempty"`    // "" = vanilla, "paper" (plugins) o "fabric" (mods)
 	Version string `json:"version,omitempty"` // vacía en servidores creados antes
+	Java    int    `json:"java,omitempty"`    // Java mínimo según Mojang; 0 = deducir de la versión
+	// JavaPath vacío = automático
+	JavaPath string `json:"javaPath,omitempty"`
 }
 
 // ModsDir es la carpeta donde este tipo de servidor carga mods o plugins ("" si no admite).
@@ -97,12 +101,16 @@ func checkCfg(c Config) error {
 	return nil
 }
 
+func writeCfg(d string, c Config) error {
+	b, _ := json.MarshalIndent(c, "", "  ")
+	return writeAtomic(filepath.Join(d, "mcserv.json"), b, 0o644)
+}
+
 func saveCfg(d string, c Config) {
 	if err := checkCfg(c); err != nil {
 		die(err)
 	}
-	b, _ := json.MarshalIndent(c, "", "  ")
-	if err := writeAtomic(filepath.Join(d, "mcserv.json"), b, 0o644); err != nil {
+	if err := writeCfg(d, c); err != nil {
 		die(err)
 	}
 	propsPath := filepath.Join(d, "server.properties")
@@ -127,19 +135,23 @@ type manifest struct {
 	Versions []struct{ ID, Type, URL string }
 }
 
+const userAgent = "mcserv/" + appVersion + " (local Minecraft server manager)"
+
+// appVersion es el único sitio donde se cambia la versión: sale en el panel, en `mcserv version`
+// y, con publicar.sh, en los nombres de los archivos. Es la misma que la etiqueta de GitHub.
+const appVersion = "v0.2.0-beta.2"
+
 // Paper exige un User-Agent que identifique a la aplicación.
 func httpGet(ctx context.Context, u string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "mcserv/1.0 (local Minecraft server manager)")
+	req.Header.Set("User-Agent", userAgent)
 	return http.DefaultClient.Do(req)
 }
 
-func fetchJSON(u string, v any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // sin esto una red colgada deja la lista de versiones esperando para siempre
-	defer cancel()
+func getJSON(ctx context.Context, u string, v any) error {
 	r, err := httpGet(ctx, u)
 	if err != nil {
 		return err
@@ -148,7 +160,13 @@ func fetchJSON(u string, v any) error {
 	if r.StatusCode != 200 {
 		return fmt.Errorf("%s: %s", u, r.Status)
 	}
-	return json.NewDecoder(r.Body).Decode(v)
+	return json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(v)
+}
+
+func fetchJSON(u string, v any) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // sin esto una red colgada deja la lista de versiones esperando para siempre
+	defer cancel()
+	return getJSON(ctx, u, v)
 }
 
 // releaseIDs: versiones estables, de la más nueva a 1.2.5 (la más vieja con server.jar oficial).
@@ -255,10 +273,10 @@ func fetchFile(u, dest string) error {
 }
 
 // download deja en dest el jar que se ejecuta con `java -jar` (vanilla, Paper o el lanzador de Fabric).
-func download(kind, version, dest string) (string, error) {
+func download(kind, version, dest string) (string, int, error) {
 	var m manifest
 	if err := fetchJSON(manifestURL, &m); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	if version == "" || version == "latest" {
 		version = m.Latest.Release
@@ -274,9 +292,21 @@ func download(kind, version, dest string) (string, error) {
 		u, err = vanillaURL(version, m)
 	}
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return version, fetchFile(u, dest)
+	return version, mojangJava(m, version), fetchFile(u, dest)
+}
+
+// mojangJava: si no responde, 0 y se deduce de la versión al arrancar.
+func mojangJava(m manifest, version string) int {
+	for _, v := range m.Versions {
+		if v.ID == version {
+			var meta struct{ JavaVersion struct{ MajorVersion int } }
+			fetchJSON(v.URL, &meta)
+			return meta.JavaVersion.MajorVersion
+		}
+	}
+	return 0
 }
 
 func pidOf(d string) (int, bool) {
@@ -301,6 +331,7 @@ func usage() {
   mcserv export <nombre> <destino.zip> [-data] [-logs] [-secrets]
   mcserv import-server <nombre> <exportación.zip> [-version 1.21.4] -eula
   mcserv list
+  mcserv version
   mcserv ui     # interfaz gráfica en http://127.0.0.1:7878 (es lo que hace mcserv sin argumentos)
 `)
 	os.Exit(2)
@@ -319,6 +350,9 @@ func main() {
 	switch cmd {
 	case "list":
 		list()
+		return
+	case "version":
+		fmt.Println("mcserv", appVersion)
 		return
 	case "ui":
 		ui()
@@ -364,7 +398,8 @@ func main() {
 		}
 		defer unlock()
 		saveCfg(d, cfg)
-		if cfg.Version, err = download(*kind, *version, filepath.Join(d, "server.jar")); err != nil {
+		if cfg.Version, cfg.Java, err = download(*kind, *version, filepath.Join(d, "server.jar")); err != nil {
+			unlock()        // Windows no borra un archivo abierto
 			os.RemoveAll(d) // no dejar un servidor a medias que impida reintentar con el mismo nombre
 			die(err)
 		}
@@ -438,12 +473,23 @@ func start(d string, c Config) {
 		die(fmt.Errorf("el puerto %d está ocupado: apaga lo que lo usa o cámbialo en Ajustes", c.Port))
 	}
 	ln.Close()
-	// un log por arranque (se conserva el anterior) para que no crezca sin límite
-	os.Rename(filepath.Join(d, "latest.out"), filepath.Join(d, "previous.out"))
 	if _, err := os.Stat(filepath.Join(d, "server.jar")); err != nil {
 		die(fmt.Errorf("falta server.jar"))
 	}
-	pid, err := launch(d, c)
+	java, err := javaFor(d, c)
+	if err != nil {
+		die(err)
+	}
+	args, err := log4jArgs(d, c) // antes de rotar latest.out: de ahí puede salir la versión
+	if err != nil {
+		die(err)
+	}
+	if err := writeAtomic(filepath.Join(d, "mcserv.javapath"), []byte(java), 0o644); err != nil {
+		die(err)
+	}
+	// un log por arranque (se conserva el anterior) para que no crezca sin límite
+	os.Rename(filepath.Join(d, "latest.out"), filepath.Join(d, "previous.out"))
+	pid, err := launch(d, c, java, args)
 	if err != nil {
 		die(err)
 	}

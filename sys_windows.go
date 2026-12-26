@@ -57,12 +57,12 @@ func dataHome() string {
 }
 
 // launch crea el anfitrión y espera a que confirme que java arrancó.
-func launch(d string, c Config) (int, error) {
+func launch(d string, c Config, java string, args []string) (int, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return 0, err
 	}
-	p := exec.Command(exe, hostCmd, d, c.RAM)
+	p := exec.Command(exe, append([]string{hostCmd, d, c.RAM, java}, args...)...)
 	p.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | syscall.CREATE_NEW_PROCESS_GROUP}
 	out, err := p.StdoutPipe()
 	if err != nil {
@@ -84,10 +84,10 @@ func launch(d string, c Config) (int, error) {
 
 // host vive mientras viva el servidor. Responde a launch con el PID o con el error.
 func host(args []string) {
-	if len(args) != 2 || !validRAM(args[1]) {
+	if len(args) < 3 || !validRAM(args[1]) {
 		os.Exit(2)
 	}
-	d, ram := args[0], args[1]
+	d, ram, java := args[0], args[1], args[2]
 	log, err := os.OpenFile(filepath.Join(d, "latest.out"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	check := func(err error) {
 		if err != nil {
@@ -103,7 +103,7 @@ func host(args []string) {
 	token := hex.EncodeToString(key)
 
 	// UTF-8 explícito: sin esto los acentos salen rotos en la consola
-	p := exec.Command("java", "-Xms"+ram, "-Xmx"+ram, "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-jar", "server.jar", "nogui")
+	p := exec.Command(java, append(args[3:], "-Xms"+ram, "-Xmx"+ram, "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-jar", "server.jar", "nogui")...)
 	p.Dir, p.Stdout, p.Stderr = d, log, log
 	p.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: noWindow}
 	in, err := p.StdinPipe()
@@ -251,6 +251,19 @@ func detach(cmd *exec.Cmd) error {
 	}
 	go cmd.Wait()
 	return nil
+}
+
+func javaDirs() (dirs []string) {
+	for _, base := range []string{os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA") + `\Programs`} {
+		for _, vendor := range []string{"Java", "Eclipse Adoptium", "Microsoft", "Zulu"} {
+			dirs = append(dirs, filepath.Join(base, vendor, "*"))
+		}
+	}
+	return
+}
+
+func hideWindow(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: noWindow}
 }
 
 func openPath(p string) error {

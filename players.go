@@ -186,12 +186,22 @@ func stamp(path string) (time.Time, bool) {
 	return t, err == nil
 }
 
+// datFiles lista las copias por fecha. Sin filepath.Glob: un servidor puede llamarse "amigos [mods]".
+func datFiles(dir string) (fs []string) {
+	ents, _ := os.ReadDir(dir) // ya viene ordenado
+	for _, e := range ents {
+		if strings.HasSuffix(e.Name(), ".dat") {
+			fs = append(fs, filepath.Join(dir, e.Name()))
+		}
+	}
+	return
+}
+
 // sweep borra cada copia cuya siguiente copia ya tiene 5 minutos o más.
 func sweep(d string, now time.Time) {
 	dirs, _ := os.ReadDir(filepath.Join(d, "respaldos"))
 	for _, e := range dirs {
-		fs, _ := filepath.Glob(filepath.Join(d, "respaldos", e.Name(), "*.dat"))
-		sort.Strings(fs)
+		fs := datFiles(filepath.Join(d, "respaldos", e.Name()))
 		for i := 0; i+1 < len(fs); i++ {
 			if t, ok := stamp(fs[i+1]); ok && now.Sub(t) >= keepOld {
 				os.Remove(fs[i])
@@ -201,8 +211,7 @@ func sweep(d string, now time.Time) {
 }
 
 func backups(d, name string) []Backup {
-	fs, _ := filepath.Glob(filepath.Join(d, "respaldos", name, "*.dat"))
-	sort.Strings(fs)
+	fs := datFiles(filepath.Join(d, "respaldos", name))
 	out := []Backup{}
 	for i := len(fs) - 1; i >= 0; i-- {
 		b := filepath.Base(fs[i])

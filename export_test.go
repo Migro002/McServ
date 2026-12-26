@@ -1,8 +1,10 @@
 package main
 
 import (
+	"archive/zip"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +22,7 @@ func put(t *testing.T, d, rel, s string) {
 func TestExportImportRoundTrip(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	d := filepath.Join(root(), "uno")
-	put(t, d, "mcserv.json", `{"ram":"2G","port":25565,"kind":"paper"}`)
+	put(t, d, "mcserv.json", `{"ram":"2G","port":25565,"kind":"paper","javaPath":"/home/fulano/java"}`)
 	keep := map[string]string{
 		"server.jar": "jar", "libraries/a/b.jar": "lib", "mimundo/level.dat": "w", "mimundo_nether/level.dat": "n",
 		"plugins/x.jar": "p", "respaldos/Steve/a.dat": "r", "ops.json": "[]",
@@ -43,6 +45,18 @@ func TestExportImportRoundTrip(t *testing.T) {
 	if _, err := exportServer(context.Background(), d, out, all, func(int64, int64) {}); err == nil {
 		t.Error("no debe sobrescribir")
 	}
+	z, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := z.Open("mcserv.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := io.ReadAll(f); strings.Contains(string(b), "fulano") || !strings.Contains(string(b), "paper") {
+		t.Errorf("mcserv.json exportado: %s", b)
+	}
+	z.Close()
 	if _, err := importServer("dos", out, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +87,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	// cancelar no deja nada en el destino
 	ctx, cancel := context.WithCancel(context.Background())
 	dst := t.TempDir()
-	_, err := exportServer(ctx, d, filepath.Join(dst, "c.zip"), all, func(int64, int64) { cancel() })
+	_, err = exportServer(ctx, d, filepath.Join(dst, "c.zip"), all, func(int64, int64) { cancel() })
 	if left, _ := os.ReadDir(dst); !errors.Is(err, context.Canceled) || len(left) != 0 {
 		t.Errorf("cancelar: %v %v", err, left)
 	}

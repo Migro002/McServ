@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -102,6 +103,18 @@ func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// openLog guarda los errores (también los fallos internos de las rutas) en mcserv.log.
+func openLog() {
+	p := filepath.Join(root(), "mcserv.log")
+	os.MkdirAll(root(), 0o755)
+	if st, err := os.Stat(p); err == nil && st.Size() > 1<<20 {
+		os.Rename(p, p+".1")
+	}
+	if f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+		log.SetOutput(io.MultiWriter(f, os.Stderr)) // el archivo primero: sin ventana, Stderr no existe
+	}
+}
+
 func ui() {
 	ln, err := net.Listen("tcp", uiAddr)
 	if err != nil { // ya hay una mcserv abierta: solo mostrarla
@@ -111,6 +124,7 @@ func ui() {
 	if exe, err := os.Executable(); err == nil && !strings.HasPrefix(exe, os.TempDir()) { // no registrar un `go run`
 		go installLauncher(exe, dataHome()) // en Windows tarda: no frenar el arranque
 	}
+	openLog()
 	go watch()
 	cleanStale()
 	startGuest()
@@ -140,7 +154,7 @@ func ui() {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		fmt.Fprint(w, strings.Replace(page, "__TOKEN__", token, 1))
+		fmt.Fprint(w, strings.NewReplacer("__TOKEN__", token, "__VERSION__", appVersion).Replace(page))
 	})
 	mux.HandleFunc("/api/list", guard(func(w http.ResponseWriter, r *http.Request) { reply(w, listRows()) }))
 	mux.HandleFunc("/api/info", guard(func(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +186,7 @@ func ui() {
 		w.Write(b)
 	}))
 	extraRoutes(mux, guard, reply)
+	javaRoutes(mux, guard, reply)
 	mux.HandleFunc("/api/run", guard(func(w http.ResponseWriter, r *http.Request) {
 		var q struct {
 			Cmd, Name, RAM, Version, Path, Kind string
@@ -216,6 +231,9 @@ func ui() {
 			return
 		}
 		out, err := runSelf(args...)
+		if err != nil {
+			log.Printf("%s %s: %s", q.Cmd, q.Name, out)
+		}
 		reply(w, map[string]any{"ok": err == nil, "msg": out})
 	}))
 	mux.HandleFunc("/api/cmd", guard(func(w http.ResponseWriter, r *http.Request) {
@@ -348,7 +366,7 @@ func ui() {
 	}))
 	mux.HandleFunc("/api/quit", guard(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, map[string]any{"ok": true})
-		go func() { cancelExports(); time.Sleep(300 * time.Millisecond); os.Exit(0) }() // los servidores de Minecraft siguen corriendo
+		go func() { cancelJobs(); time.Sleep(300 * time.Millisecond); os.Exit(0) }() // los servidores de Minecraft siguen corriendo
 	}))
 
 	openBrowser()

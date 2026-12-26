@@ -38,6 +38,8 @@ var (
 	textRe    = regexp.MustCompile(`(?i)\.(properties|ya?ml|toml|conf|cfg|ini|json5?|txt)$`)
 	// shortcut: solo claves con nombre reconocible y una por línea; un plugin puede guardar secretos de otra forma.
 	secretRe = regexp.MustCompile(`(?im)^([ \t-]*["']?[\w.-]*(?:password|passwd|secret|token|api[-_]?key|webhook)[\w.-]*["']?[ \t]*[:=])([^\r\n]*)`)
+	passRe   = regexp.MustCompile(`(?i)(password|passwd|secret|token|api[-_]?key|webhook)["']?[ \t]*[:=]$`)
+	numRe    = regexp.MustCompile(`^-?\d+,?$`)
 	plainRe  = regexp.MustCompile(`^(true|false|null|-?\d+)?,?$|^[\[{]`)
 )
 
@@ -45,7 +47,8 @@ func redact(path string, b []byte) []byte {
 	return secretRe.ReplaceAllFunc(b, func(m []byte) []byte {
 		g := secretRe.FindSubmatch(m)
 		val := strings.TrimSpace(string(g[2]))
-		if plainRe.MatchString(val) {
+		// un número suelto suele ser un ajuste (max-tokens), salvo que la clave sea la propia contraseña o clave
+		if plainRe.MatchString(val) && !(numRe.MatchString(val) && passRe.Match(g[1])) {
 			return m
 		}
 		out := string(g[1])
@@ -70,7 +73,7 @@ func wanted(rel string, o exportOpts, worlds map[string]bool) bool {
 		return true
 	// temporales, cachés y archivos de un proceso en marcha: nunca
 	case base == "console.in" || base == "mcserv.pid" || base == ".mcserv.lock" || base == "session.lock" ||
-		base == ".console_history" || base == manifestName,
+		base == ".console_history" || base == "mcserv.javapath" || base == manifestName,
 		strings.HasSuffix(base, ".tmp"), strings.HasSuffix(base, ".part"), strings.HasSuffix(base, ".lock"),
 		strings.Contains(low, "/cache/"), strings.Contains(low, "/.cache/"), strings.Contains(low, "/.paper-remapped/"),
 		top == ".fabric", top == ".import-tmp", top == ".mixin.out":
@@ -227,6 +230,19 @@ func exportServer(ctx context.Context, d, dest string, o exportOpts, progress fu
 	count := func(n int64) { done += n; progress(done, total) }
 	for _, f := range files {
 		h := &zip.FileHeader{Name: f.rel, Method: zip.Deflate, Modified: time.Now()}
+		if f.rel == "mcserv.json" { // la ruta del Java elegido es de este equipo y puede llevar el nombre de usuario
+			shared := c
+			shared.JavaPath = ""
+			w, err := z.CreateHeader(h)
+			if err != nil {
+				return nil, err
+			}
+			if err := json.NewEncoder(w).Encode(shared); err != nil {
+				return nil, err
+			}
+			count(f.size)
+			continue
+		}
 		switch strings.ToLower(filepath.Ext(f.rel)) {
 		case ".mca", ".mcc", ".jar", ".zip", ".gz", ".dat", ".png": // ya vienen comprimidos: recomprimir gasta CPU
 			h.Method = zip.Store
@@ -343,10 +359,11 @@ func importServer(name, src, version string) (notes []string, err error) {
 		if kind == "" {
 			kind = "vanilla"
 		}
-		if c.Version, err = download(kind, version, jar); err != nil {
+		if c.Version, c.Java, err = download(kind, version, jar); err != nil {
 			return nil, err
 		}
 	}
+	c.JavaPath = "" // la ruta de otro equipo no vale aquí, y un zip no decide qué se ejecuta
 	saveCfg(stage, c)
 	if l := info.Level; l != "" && !strings.ContainsAny(l, "/\\\r\n") && l != ".." {
 		pp := filepath.Join(stage, "server.properties")

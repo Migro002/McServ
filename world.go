@@ -12,7 +12,8 @@ import (
 )
 
 // importWorld deja el mundo de src (carpeta o .zip) como d/world y apunta level-name a él.
-// Un mundo existente no se borra: se mueve a world.bak-<fecha>.
+// Un mundo existente no se borra: se mueve a world.bak-<fecha>, y su Nether y su End, si van aparte,
+// a world.bak-<fecha>_nether y _the_end: así, al importar esa copia, vuelven los tres.
 func importWorld(d, src string) {
 	if err := tryImportWorld(d, src); err != nil {
 		die(err)
@@ -29,6 +30,9 @@ func expandHome(p string) string {
 	return p
 }
 
+// Paper anterior a 26.1 guarda el Nether y el End en carpetas hermanas del mundo.
+var dims = []string{"", "_nether", "_the_end"}
+
 // tryImportWorld devuelve el error en vez de salir, para que siempre se limpie el temporal.
 func tryImportWorld(d, src string) error {
 	if _, up := pidOf(d); up {
@@ -39,7 +43,7 @@ func tryImportWorld(d, src string) error {
 		return err
 	}
 	defer unlock()
-	src = expandHome(src)
+	src = filepath.Clean(expandHome(src))
 	st, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -48,7 +52,17 @@ func tryImportWorld(d, src string) error {
 	os.RemoveAll(stage)
 	defer os.RemoveAll(stage)
 	if st.IsDir() {
-		err = copyTree(src, stage)
+		if err := notInside(d, src); err != nil {
+			return err
+		}
+		err = copyTree(src, filepath.Join(stage, "world"))
+		if _, e := os.Stat(filepath.Join(src, "level.dat")); e == nil { // eligió el mundo: sus dimensiones están al lado
+			for _, dim := range dims[1:] {
+				if _, e := os.Stat(src + dim); e == nil && err == nil {
+					err = copyTree(src+dim, filepath.Join(stage, "world"+dim))
+				}
+			}
+		}
 	} else {
 		err = unzip(src, stage)
 	}
@@ -59,19 +73,28 @@ func tryImportWorld(d, src string) error {
 	if w == "" {
 		return fmt.Errorf("no encontré level.dat: ¿es un mundo de Minecraft Java?")
 	}
-	dst, bak := filepath.Join(d, "world"), ""
-	if _, err := os.Stat(dst); err == nil {
-		bak = dst + ".bak-" + time.Now().Format("20060102-150405")
-		if err := os.Rename(dst, bak); err != nil {
+	dst, stamp := filepath.Join(d, "world"), ".bak-"+time.Now().Format("20060102-150405")
+	var moves [][2]string
+	for _, dim := range dims {
+		if _, err := os.Stat(dst + dim); err == nil {
+			moves = append(moves, [2]string{dst + dim, dst + stamp + dim})
+		}
+	}
+	for _, dim := range dims {
+		if _, err := os.Stat(w + dim); err == nil {
+			moves = append(moves, [2]string{w + dim, dst + dim})
+		}
+	}
+	for i, m := range moves {
+		if err := os.Rename(m[0], m[1]); err != nil {
+			for i--; i >= 0; i-- {
+				os.Rename(moves[i][1], moves[i][0]) // deshacer: el servidor conserva su mundo
+			}
 			return err
 		}
-		fmt.Println("mundo anterior guardado en", bak)
 	}
-	if err := os.Rename(w, dst); err != nil {
-		if bak != "" {
-			os.Rename(bak, dst) // deshacer: el servidor conserva su mundo
-		}
-		return err
+	if moves[0][0] == dst {
+		fmt.Println("mundo anterior guardado en", dst+stamp)
 	}
 	pp := filepath.Join(d, "server.properties")
 	props, _ := os.ReadFile(pp)
@@ -79,6 +102,21 @@ func tryImportWorld(d, src string) error {
 		return err
 	}
 	fmt.Println("mundo importado")
+	return nil
+}
+
+// notInside evita copiar una carpeta dentro de sí misma hasta llenar el disco.
+func notInside(d, src string) error {
+	real := func(p string) string {
+		p, _ = filepath.Abs(p)
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			return r
+		}
+		return p
+	}
+	if rel, err := filepath.Rel(real(src), real(d)); err == nil && filepath.IsLocal(rel) {
+		return fmt.Errorf("esa carpeta contiene a este servidor: elige solo la carpeta del mundo")
+	}
 	return nil
 }
 

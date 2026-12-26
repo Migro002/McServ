@@ -62,8 +62,9 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body>
 <aside>
-<div class="brand"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#14301c"/><path d="M32 10 52 21v22L32 54 12 43V21z" fill="#3ddc84"/><path d="M32 10 52 21 32 32 12 21z" fill="#8ef0b3"/><path d="M32 32v22L12 43V21z" fill="#2aa862"/></svg>mcserv</div>
+<div class="brand"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#14301c"/><path d="M32 10 52 21v22L32 54 12 43V21z" fill="#3ddc84"/><path d="M32 10 52 21 32 32 12 21z" fill="#8ef0b3"/><path d="M32 32v22L12 43V21z" fill="#2aa862"/></svg>mcserv <span class="meta">__VERSION__</span></div>
 <button class="item" id="bhome" data-i="grid">Todos los servidores</button>
+<button class="item" id="bjava" data-i="coffee">Java</button>
 <nav id="list"></nav>
 <div class="grow"></div>
 <button class="item" id="bnew" data-i="plus">Nuevo servidor</button>
@@ -79,6 +80,23 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <button class="btn sm" id="bstart" data-i="play">Encender</button><button class="btn sm danger" id="bstop" data-i="square">Apagar</button><button class="btn sm" id="bclear">Quitar selección</button></div>
 <div id="grid"></div>
 <div id="empty" class="card" hidden><h2 style="margin-top:0">Todavía no hay servidores</h2><p class="mut">Crea uno Vanilla, Paper (plugins) o Fabric (mods), o importa una exportación.</p><button class="btn primary" data-go="new" data-i="plus">Nuevo servidor</button></div>
+</section>
+
+<section id="vsetup" class="card" hidden>
+<h1>Bienvenido a mcserv</h1>
+<p class="mut">Comprobemos que este equipo puede ejecutar servidores de Minecraft.</p>
+<div id="checks"></div>
+<p class="tip">Si no tienes Java, instálalo en la sección Java. mcserv lo guarda en su propia carpeta y no toca los que ya tengas.</p>
+<div class="row" style="margin-top:1rem"><button class="btn primary" id="sujava" data-i="coffee">Revisar Java</button><button class="btn" id="sunew" data-i="plus">Crear mi primer servidor</button><button class="btn" id="suskip">Ir al panel</button></div>
+</section>
+
+<section id="vjava" hidden>
+<div class="top"><h1>Java</h1><span class="meta" id="jsys"></span><button class="btn sm push" id="jupd">Buscar actualizaciones</button></div>
+<div class="card" id="jlist"></div>
+<h2>Instalar (Eclipse Temurin)</h2>
+<div class="row" id="jinstall"></div>
+<div id="jprog" hidden style="margin-top:1rem"><progress id="jbar" max="1" value="0"></progress><div class="row" style="justify-content:space-between;align-items:center"><span id="jtext" class="meta"></span><button class="btn sm" id="jcancel">Cancelar</button></div></div>
+<p class="tip">Se descarga de Adoptium y se comprueba su SHA-256. Minecraft 26.1 o posterior pide Java 25; de 1.20.5 a 1.21.11, Java 21; de 1.17 a 1.20.4, Java 17; anteriores, Java 8.</p>
 </section>
 
 <section id="vnew" class="card" hidden>
@@ -187,6 +205,8 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <label class="chk"><input id="soff" type="checkbox">No premium (sin cuenta oficial)</label>
 <button class="btn primary">Guardar</button>
 </form>
+<div class="row" style="margin-top:1rem"><label style="flex:1;min-width:16rem">Java de este servidor<select id="sjava"></select></label></div>
+<p class="tip" id="sjavainfo"></p>
 <p class="tip">Los cambios se aplican al reiniciar el servidor. No premium: cualquiera entra con cualquier nombre; si abres el servidor a internet, activa la whitelist.</p>
 <h2>Importar mundo</h2>
 <form id="fimp" class="row"><label style="flex:1;min-width:16rem">Ruta de la carpeta del mundo o de un .zip<input id="ipath" required placeholder="/home/tu-usuario/Descargas/mi-mundo.zip"></label><button class="btn">Importar</button></form>
@@ -203,7 +223,7 @@ const $=id=>document.getElementById(id);
 const h=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
 // Iconos de Lucide (ISC), solo los que se usan.
 const ICONS={grid:'<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
-plus:'<path d="M5 12h14M12 5v14"/>',play:'<polygon points="6 3 20 12 6 21 6 3"/>',square:'<rect width="14" height="14" x="5" y="5" rx="2"/>',
+plus:'<path d="M5 12h14M12 5v14"/>',coffee:'<path d="M10 2v2M14 2v2M6 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>',play:'<polygon points="6 3 20 12 6 21 6 3"/>',square:'<rect width="14" height="14" x="5" y="5" rx="2"/>',
 power:'<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>',upload:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/>',
 download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',copy:'<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
 folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
@@ -253,10 +273,10 @@ function copy(t){if(navigator.clipboard)navigator.clipboard.writeText(t).then(()
 
 function show(v){
   view=v;
-  for(const k of["home","new","import","srv"])$("v"+k).hidden=k!==v;
+  for(const k of["home","new","import","srv","java","setup"])$("v"+k).hidden=k!==v;
   if(v!=="srv")sel=null;
   if(v==="new")$("nport").value=Math.max(25564,...servers.map(s=>s.port))+1;
-  $("bhome").classList.toggle("on",v==="home");$("bnew").classList.toggle("on",v==="new");$("bimport").classList.toggle("on",v==="import");
+  $("bhome").classList.toggle("on",v==="home");$("bnew").classList.toggle("on",v==="new");$("bimport").classList.toggle("on",v==="import");$("bjava").classList.toggle("on",v==="java");
   render();
 }
 function pick(name){
@@ -272,6 +292,7 @@ function setTab(t){
   tab=t;
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));
   document.querySelectorAll(".panel").forEach(p=>p.hidden=p.dataset.t!==t);
+  if(t==="ajustes")loadServerJava().catch(fail);
   if(t==="exportar"){
     api("/api/pick?suggest=1",{json:{save:true,name:sel}}).then(r=>$("xdest").value=r.path).catch(fail);
     exportStatus();
@@ -335,16 +356,18 @@ async function poll(){
   try{
     servers=await api("/api/list");
     if(view==="srv"&&!cur())show("home");else render();
+    if(view==="java")await loadJava();
     if(view==="srv"){
       if(tab==="consola")await loadLog();
       if(tab==="jugadores")await loadPlayers();
       if(tab==="mods")await loadMods();
       if(tab==="invitar")await loadInvites();
     }
-  }catch(e){say("Sin conexión con mcserv: "+e.message,true)}
+  if(lost){lost=false;say("Conexión recuperada")}}
+  catch(e){const off=e instanceof TypeError;if(!off||!lost)say(off?"mcserv no responde. Comprueba que siga abierto (su ventana, en Windows); se reconecta solo.":e.message,true);lost=off}
   polling=false;
   if(again){again=false;return poll()}
-  if(!document.hidden)timer=setTimeout(poll,Object.keys(pending).length||servers.some(running)?2000:6000);
+  if(!document.hidden)timer=setTimeout(poll,javaBusy?800:Object.keys(pending).length||servers.some(running)?2000:6000);
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(timer);else poll()});
 
@@ -443,6 +466,48 @@ async function batch(cmd){
   say(errors.join("\n")||"Listo",errors.length>0);
 }
 
+let javaBusy=false,lost=false,javaData;
+const JAVA_MAJORS=[25,21,17,8];
+const javaName=j=>"Java "+j.major+" ("+j.version+", "+j.arch+")"+(j.managed?", de mcserv":"");
+async function jpost(path,body){await api("/api/java/"+path,{json:body});await loadJava()}
+async function loadJava(){
+  const d=javaData=await api("/api/java"),list=d.runtimes||[],servers=d.servers||[];
+  const job=Object.entries(d.jobs).find(([,j])=>j.running)||Object.entries(d.jobs).find(([,j])=>j.error||j.canceled);
+  javaBusy=!!job&&job[1].running;
+  text($("jsys"),(d.os==="windows"?"Windows":"Linux")+" "+d.arch+", "+size(d.memory)+" de RAM");
+  $("jprog").hidden=!job;
+  if(job){const[m,j]=job;$("jbar").value=j.total?j.done/j.total:0;$("jcancel").hidden=!j.running;$("jcancel").dataset.m=m;
+    text($("jtext"),j.running?"Java "+m+": "+(j.total&&j.done>=j.total?"verificando e instalando…":size(j.done)+" de "+size(j.total)):j.canceled?"Descarga cancelada (se reanuda al reintentar)":"Java "+m+" falló: "+j.error)}
+  if(!changed("java",[list,servers,javaBusy]))return;
+  $("jlist").replaceChildren(...(list.length?list.map(j=>{
+    const users=servers.filter(s=>s.use===j.path).map(s=>s.name);
+    return h("div",{className:"line"},h("b",{},"Java "+j.major),h("span",{className:"meta grow"},j.version+", "+j.arch+(users.length?". Lo usa: "+users.join(", "):""),h("br"),j.path),
+      j.managed?h("button",{className:"btn sm danger",textContent:"Eliminar",onclick:async()=>{if(await ask("¿Eliminar Java "+j.major+" instalado por mcserv?","Eliminar"))jpost("remove",{major:j.major}).catch(fail)}}):h("span",{className:"meta"},"Del sistema"));
+  }):[h("p",{className:"mut"},"No se ha encontrado ningún Java.")]));
+  const missing=servers.filter(s=>s.error);
+  if(missing.length)$("jlist").append(...missing.map(s=>h("p",{className:"err"},s.name+": "+s.error)));
+  $("jinstall").replaceChildren(...JAVA_MAJORS.map(m=>{
+    const have=list.some(j=>j.major===m&&j.managed),needed=servers.some(s=>s.need===m&&s.error);
+    return h("button",{className:"btn"+(needed||m===25&&!list.some(j=>j.major>=25)?" primary":""),disabled:javaBusy||have,textContent:"Java "+m+(have?" instalado":""),onclick:()=>jpost("install",{major:m}).catch(fail)});
+  }));
+}
+async function loadServerJava(){
+  const name=sel,d=await api("/api/java"),s=(d.servers||[]).find(x=>x.name===name);
+  if(name!==sel||!s)return;
+  $("sjava").replaceChildren(h("option",{value:"",textContent:"Automático"}),...(d.runtimes||[]).map(j=>h("option",{value:j.path,textContent:javaName(j)})));
+  $("sjava").value=s.pinned;
+  text($("sjavainfo"),(s.need?"Este servidor necesita Java "+s.need+" o superior. ":"")+(s.error||"Se usará: "+s.use));
+}
+function welcome(){
+  const d=javaData,list=d.runtimes||[],newest=list.some(j=>j.major>=25);
+  const line=(ok,t)=>h("div",{className:"line"},h("span",{className:"state "+(ok?"s-corriendo":"s-deteniendo")},ok?"Listo":"Revisar"),h("span",{className:"grow"},t));
+  $("checks").replaceChildren(
+    line(true,"Sistema: "+(d.os==="windows"?"Windows":"Linux")+" "+d.arch),
+    line(d.memory>=3.5*1073741824,"Memoria: "+size(d.memory)+" (se recomiendan 4 GB o más)"),
+    line(newest,list.length?"Java detectado: "+list.map(javaName).join("; ")+(newest?"":". Las versiones más nuevas de Minecraft piden Java 25"):"Java: no se ha encontrado"));
+}
+const setupDone=()=>store.set("mcserv-setup","1");
+
 let xTimer;
 async function exportStatus(){
   clearTimeout(xTimer);
@@ -461,6 +526,15 @@ async function choose(input,save){
 
 $("bhome").onclick=()=>show("home");$("bnew").onclick=()=>show("new");$("bimport").onclick=()=>show("import");
 document.querySelector('[data-go="new"]').onclick=()=>show("new");
+const openJava=()=>{delete seen.java;show("java");poll()};
+$("bjava").onclick=openJava;
+$("sujava").onclick=()=>{setupDone();openJava()};$("sunew").onclick=()=>{setupDone();show("new")};$("suskip").onclick=()=>{setupDone();show("home")};
+$("jcancel").onclick=()=>jpost("cancel",{major:+$("jcancel").dataset.m}).catch(fail);
+$("jupd").onclick=async()=>{say("Consultando Adoptium…");
+  try{const n=await api("/api/java/updates",{json:{}}),m=Object.keys(n);
+    if(!m.length)return say("Los Java de mcserv están al día");
+    if(await ask("Hay una versión nueva de Java "+m.join(", ")+". ¿Actualizar Java "+m[0]+" ahora?","Actualizar"))await jpost("install",{major:+m[0]});poll()}catch(e){fail(e)}};
+$("sjava").onchange=async()=>{try{await api("/api/java/pin",{json:{name:sel,path:$("sjava").value}});say("Java guardado. Se aplica al encender.")}catch(e){fail(e)}loadServerJava().catch(fail)};
 $("search").oninput=render;
 $("bstart").onclick=()=>batch("start");$("bstop").onclick=()=>batch("stop");$("bclear").onclick=()=>{picked.clear();render()};
 $("tabs").onclick=e=>{const b=e.target.closest("button");if(b)setTab(b.dataset.t)};
@@ -512,6 +586,8 @@ function loadVersions(){ // sin internet queda solo "latest" y se reintenta
     $("ipath").placeholder="C:\\Users\\tu-usuario\\Downloads\\mi-mundo.zip";
     $("pathtip").textContent="En el Explorador, clic derecho y «Copiar como ruta de acceso».";
   }
-  loadVersions();show("home");poll();
+  loadVersions();show("home");
+  try{if(!store.get("mcserv-setup")&&!(await api("/api/list")).length){javaData=await api("/api/java");welcome();show("setup")}}catch(e){fail(e)}
+  poll();
 })();
 </script></body></html>
