@@ -32,7 +32,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 	put(t, d, "server.properties", "server-port=25565\nlevel-name=mimundo\nrcon.password=hunter2\n")
 	put(t, d, "plugins/bot/config.yml", "Token: \"abc\"\nuse-token: true\nname: hola\n")
-	junk := []string{"mcserv.pid", "cache/big.jar", "mimundo/session.lock", "plugins/AuthMe/authme.db", "x.tmp", "latest.out", "key.pem"}
+	junk := []string{"copias/20260101-000000.zip", "mcserv.pid", "cache/big.jar", "mimundo/session.lock", "plugins/AuthMe/authme.db", "x.tmp", "latest.out", "key.pem"}
 	for _, k := range junk {
 		put(t, d, k, "")
 	}

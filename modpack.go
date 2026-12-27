@@ -359,7 +359,7 @@ func packRoutes(mux *http.ServeMux, guard func(http.HandlerFunc) http.HandlerFun
 		}))
 	}
 	post("/api/pack/create", func(q req) error {
-		c := Config{RAM: q.RAM, Port: q.Port, Offline: q.Offline}
+		c := Config{RAM: q.RAM, Port: q.Port, Offline: q.Offline, CopyEvery: copyEveryNew, CopyKeep: copyKeepNew}
 		if err := checkCfg(c); err != nil {
 			return err
 		}

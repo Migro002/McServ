@@ -133,6 +133,7 @@ func ui() {
 	openLog()
 	go watch()
 	go idleWatch()
+	go copyWatch()
 	cleanStale()
 	startGuest()
 
@@ -197,6 +198,7 @@ func ui() {
 		w.Header().Set("X-Log-Reset", strconv.FormatBool(reset))
 		w.Write(b)
 	}))
+	copyRoutes(mux, guard, reply)
 	extraRoutes(mux, guard, reply)
 	javaRoutes(mux, guard, reply)
 	settingsRoutes(mux, guard, reply)
@@ -206,6 +208,7 @@ func ui() {
 		var q struct {
 			Cmd, Name, RAM, Version, Path, Kind, Seed, World string
 			Port, IdleStop, Geyser                           int
+			CopyEvery, CopyKeep                              *int // sin ellos, "set" no los cambia
 			Eula, Offline, Gaming, Structures, Hardcore      bool
 		}
 		if !readBody(w, r, &q) {
@@ -218,10 +221,13 @@ func ui() {
 		args := []string{q.Cmd, q.Name}
 		port := strconv.Itoa(q.Port)
 		switch q.Cmd {
-		case "start", "stop", "restart", "update":
+		case "start", "stop", "restart", "update", "backup":
 		case "set":
 			args = append(args, "-ram", q.RAM, "-port", port, "-offline="+strconv.FormatBool(q.Offline),
 				"-gaming="+strconv.FormatBool(q.Gaming), "-idle-stop", strconv.Itoa(q.IdleStop))
+			if q.CopyEvery != nil && q.CopyKeep != nil {
+				args = append(args, "-copy-every", strconv.Itoa(*q.CopyEvery), "-copy-keep", strconv.Itoa(*q.CopyKeep))
+			}
 			if q.Geyser > 0 {
 				args = append(args, "-geyser", strconv.Itoa(q.Geyser))
 			}
@@ -234,7 +240,7 @@ func ui() {
 			if q.Eula {
 				args = append(args, "-eula")
 			}
-		case "import":
+		case "import", "restore":
 			if q.Path == "" {
 				http.Error(w, "falta la ruta", http.StatusBadRequest)
 				return

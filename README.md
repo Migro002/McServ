@@ -21,6 +21,7 @@ El proyecto está en desarrollo. La versión para Windows es experimental.
 - Buscar mods y plugins en Modrinth, instalarlos con sus dependencias, actualizarlos, desactivarlos y volver a una copia anterior. También se pueden añadir archivos `.jar` propios.
 - Crear un servidor desde un modpack `.mrpack` de Modrinth y exportar los mods de un servidor como `.mrpack`.
 - Crear invitaciones para que otras personas puedan encender un servidor.
+- Copiar el mundo cada cierto tiempo, también con el servidor encendido, y volver a una copia anterior.
 - Consultar jugadores y guardar copias de sus datos de inventario al entrar, salir o morir.
 - Restaurar una copia del inventario de un jugador desconectado.
 - Encender y apagar varios servidores a la vez.
@@ -165,6 +166,14 @@ Importar un mundo desde una carpeta o ZIP:
 ./mcserv import supervivencia /ruta/al/mundo.zip
 ```
 
+Copiar el mundo cada 6 horas y guardar las 5 últimas copias (con McServ abierto), hacer una copia ahora y restaurar una con el servidor apagado:
+
+```bash
+./mcserv set supervivencia -copy-every 6 -copy-keep 5
+./mcserv backup supervivencia
+./mcserv restore supervivencia 20260115-183000.zip
+```
+
 Para consultar los parámetros disponibles, ejecuta `./mcserv` con un comando incompleto o inválido.
 
 ## Datos y configuración
@@ -188,6 +197,8 @@ Cada servidor tiene su propia carpeta dentro de esa ubicación. Allí se guardan
 ## Seguridad y copias de seguridad
 
 - Antes de actualizar una versión beta, haz una copia de tus mundos y servidores.
+- Los servidores nuevos copian su mundo cada 6 horas y guardan 5 copias en la carpeta `copias`. En los que ya tenías, actívalo en la pestaña **Copias**. Solo se copia con McServ abierto y si el mundo ha cambiado.
+- Esas copias no incluyen los ajustes, los plugins, los mods ni los mundos añadidos por plugins, y están en el mismo disco que el servidor: guarda alguna en otro sitio. En Bedrock encendido pueden faltar los últimos segundos de juego.
 - En Windows, detén los servidores antes de apagar el PC para evitar perder progreso.
 - Al exportar sin credenciales, McServ solo puede ocultar las credenciales cuyos nombres reconoce. Revisa el ZIP antes de compartirlo.
 - `latest.out` empieza de cero en cada encendido; el registro anterior queda en `previous.out`.

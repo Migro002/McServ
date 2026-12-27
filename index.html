@@ -166,7 +166,7 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 </div>
 <p class="tip err" id="herr" style="margin:0 0 1rem" hidden>El servidor se cerró solo. Revisa las últimas líneas de la consola para ver la causa.</p>
 <div class="tabs" id="tabs">
-<button data-t="consola" data-i="terminal">Consola</button><button data-t="jugadores" data-i="users">Jugadores</button><button data-t="mods" data-i="puzzle" data-java>Mods y plugins</button><button data-t="invitar" data-i="key">Invitar</button><button data-t="exportar" data-i="download">Exportar</button><button data-t="ajustes" data-i="settings">Ajustes</button>
+<button data-t="consola" data-i="terminal">Consola</button><button data-t="jugadores" data-i="users">Jugadores</button><button data-t="mods" data-i="puzzle" data-java>Mods y plugins</button><button data-t="invitar" data-i="key">Invitar</button><button data-t="copias" data-i="archive">Copias</button><button data-t="exportar" data-i="download">Exportar</button><button data-t="ajustes" data-i="settings">Ajustes</button>
 </div>
 
 <div class="panel" data-t="consola">
@@ -243,6 +243,16 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <p class="tip">Para amigos fuera de tu casa hace falta que puedan llegar a tu PC: abrir los puertos en el router (7879 y el del servidor<span data-bed>, este en TCP y en UDP, y poner tu IP pública en Ajustes</span>) o usar una VPN como Tailscale. mcserv debe estar abierto para que los códigos funcionen.</p>
 </div>
 
+<div class="panel" data-t="copias" hidden>
+<div class="card">
+<form id="fcopy" class="row"><label>Copiar el mundo cada (horas; 0: nunca)<input id="cevery" type="number" min="0" max="720" required></label><label>Copias que se guardan<input id="ckeep" type="number" min="1" max="100" required></label><button class="btn">Guardar</button><button type="button" class="btn primary" id="cnow" data-i="archive">Copiar ahora</button></form>
+<p class="tip err" id="cerr" role="status"></p>
+<p class="tip">Funciona con el servidor encendido o apagado, mientras mcserv esté abierto. Si nada ha cambiado desde la última copia, no se repite. Al pasar del límite se borra la más antigua, también si la hiciste a mano. Copia el mundo<span data-java> con su Nether y su End</span>, no los ajustes<span data-java>, los mods ni los datos de los plugins</span>.</p>
+</div>
+<h2>Copias guardadas</h2>
+<div class="card"><div id="clist"></div><p class="tip">Para restaurar, el servidor debe estar apagado. El mundo actual no se borra: queda en la carpeta del servidor<span data-bed>, dentro de <code>worlds</code></span>, con <code>.bak-fecha</code> en el nombre; bórralo a mano cuando no lo necesites. Las copias están en la carpeta <code>copias</code>, en este mismo disco: para no perderlas si se estropea, guarda alguna en otro sitio.</p></div>
+</div>
+
 <div class="panel card" data-t="exportar" hidden>
 <form id="fexp">
 <div class="row" style="margin-bottom:1rem"><button type="button" class="btn sm" id="xfull">Servidor completo</button><button type="button" class="btn sm" id="xdata">Solo datos</button></div>
@@ -259,7 +269,7 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <div class="row"><label style="flex:1;min-width:16rem">Guardar en<input id="xdest" required></label><button type="button" class="btn" id="xpick" data-i="folder">Elegir…</button><button class="btn primary" id="xgo" data-i="download">Exportar</button></div>
 </form>
 <div id="xprog" hidden style="margin-top:1rem"><progress id="xbar" max="1" value="0"></progress><div class="row" style="justify-content:space-between;align-items:center"><span id="xtext" class="meta"></span><button class="btn sm" id="xcancel">Cancelar</button></div></div>
-<p class="tip">La exportación completa necesita el servidor apagado. Nunca se incluyen temporales ni cachés. Sin marcar la última casilla se vacían las contraseñas y tokens reconocibles y se omiten claves y bases de datos de inicio de sesión; un plugin puede guardar secretos con otro nombre, así que revisa el .zip antes de compartirlo.</p>
+<p class="tip">La exportación completa necesita el servidor apagado. Nunca se incluyen temporales, cachés ni la carpeta <code>copias</code>. Sin marcar la última casilla se vacían las contraseñas y tokens reconocibles y se omiten claves y bases de datos de inicio de sesión; un plugin puede guardar secretos con otro nombre, así que revisa el .zip antes de compartirlo.</p>
 <div id="kexp" hidden>
 <h2>Exportar como modpack</h2>
 <form id="fkexp"><label class="chk" style="margin-bottom:.8rem"><input type="checkbox" id="kconf" checked>Incluir la carpeta de configuración de los mods</label>
@@ -317,6 +327,7 @@ terminal:'<path d="m4 17 6-6-6-6M12 19h8"/>',users:'<path d="M16 21v-2a4 4 0 0 0
 puzzle:'<path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.41 2.41 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.41 2.41 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.41 2.41 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.41 2.41 0 0 1 3.414 0z"/>',
 key:'<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4M21 2l-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
 settings:'<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+archive:'<rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>',
 package:'<path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73zM12 22V12M3.3 7 12 12l8.7-5"/>'};
 const ico=n=>{const t=document.createElement("template");t.innerHTML='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">'+ICONS[n]+'</svg>';return t.content.firstChild};
 document.querySelectorAll("[data-i]").forEach(e=>e.prepend(ico(e.dataset.i)));
@@ -366,7 +377,7 @@ function show(v){
 }
 function pick(name){
   const s=find(name);if(!s)return;sel=name;$("vsrv").classList.toggle("bedrock",s.kind==="bedrock");
-  $("sram").value=s.ram;$("sport").value=s.port;$("sgey").value=s.geyser||"";$("sgeybox").hidden=!s.geyser;$("soff").checked=s.offline;$("sgame").checked=s.gaming;$("sidle").value=s.idleStop;$("sdirty").hidden=true;$("ipath").value="";
+  $("sram").value=s.ram;$("sport").value=s.port;$("sgey").value=s.geyser||"";$("sgeybox").hidden=!s.geyser;$("soff").checked=s.offline;$("sgame").checked=s.gaming;$("sidle").value=s.idleStop;$("sdirty").hidden=true;$("ipath").value="";$("cevery").value=s.copyEvery;$("ckeep").value=s.copyKeep;
   $("sdir").textContent=info.root+(info.os==="windows"?"\\":"/")+name;
   for(const k in seen)delete seen[k];
   logReset();$("plist").replaceChildren();$("mlist").replaceChildren();$("ilist").replaceChildren();
@@ -450,6 +461,7 @@ async function poll(){
       if(tab==="consola")await loadLog();
       if(tab==="jugadores"){await loadPlayers();await loadPeople()}
       if(tab==="mods")await loadMods();
+      if(tab==="copias")await loadCopies();
       if(tab==="invitar")await loadInvites();
     }
   if(lost){lost=false;say("Conexión recuperada")}}
@@ -637,6 +649,14 @@ async function upload(files){
   try{const r=await api("/api/mods/upload"+q(),{form:f});say(r.n+" archivo(s) añadido(s). Reinicia el servidor para cargarlos.");await startMods("deps",{})}catch(e){fail(e)}
   poll();
 }
+async function loadCopies(){
+  const name=sel,d=await api("/api/copies"+q()),up=running(cur());
+  if(name!==sel||!changed("copies",[d,up,Math.floor(Date.now()/60000)]))return;
+  text($("cerr"),d.error?"Falló la última copia automática: "+d.error:"");
+  $("clist").replaceChildren(...(d.copies.length?d.copies.map(c=>h("div",{className:"line"},h("b",{},new Date(c.at).toLocaleString("es",{dateStyle:"medium",timeStyle:"short"})),h("span",{className:"meta grow"},ago(c.at)+", "+size(c.size)),
+    h("button",{className:"btn sm",disabled:up,title:up?"Apaga antes el servidor":"",textContent:"Restaurar",onclick:async()=>{
+      if(await ask("¿Volver al mundo de «"+name+"» de "+ago(c.at)+"?\nLo que se haya jugado después deja de verse. El mundo actual se guarda aparte.","Restaurar")){say("Restaurando…");run({cmd:"restore",name,path:c.file},"Mundo restaurado")}}}))):[h("p",{className:"mut"},"Todavía no hay copias.")]));
+}
 async function loadInvites(){
   const name=sel,all=await api("/api/invites"),s=cur();
   if(name!==sel||!s)return;
@@ -782,6 +802,9 @@ $("iconfile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(
   const c=h("canvas",{width:64,height:64}),k=Math.max(64/img.width,64/img.height); // recorta al centro, sin deformar
   c.getContext("2d").drawImage(img,(64-img.width*k)/2,(64-img.height*k)/2,img.width*k,img.height*k);
   saveIcon(c.toDataURL("image/png").split(",")[1]).catch(fail)};
+$("fcopy").onsubmit=e=>{e.preventDefault();const s=cur();
+  run({cmd:"set",name:s.name,ram:s.ram,port:s.port,geyser:s.geyser,offline:s.offline,gaming:s.gaming,idleStop:s.idleStop,copyEvery:+$("cevery").value,copyKeep:+$("ckeep").value},"Ajustes guardados")};
+$("cnow").onclick=async()=>{const b=$("cnow");b.disabled=true;say("Copiando el mundo…");await run({cmd:"backup",name:sel});b.disabled=false};
 $("fimp").onsubmit=async e=>{e.preventDefault();const name=sel,path=$("ipath").value.trim();
   if(await ask("¿Cambiar el mundo de «"+name+"»? El actual se guarda como copia.","Importar mundo")){say("Importando…");run({cmd:"import",name,path})}};
 $("finv").onsubmit=async e=>{e.preventDefault();
@@ -843,7 +866,7 @@ drop.ondragover=e=>{e.preventDefault();drop.classList.add("over")};
 drop.ondragleave=()=>drop.classList.remove("over");
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove("over");upload([...e.dataTransfer.files])};
 $("ipin").onchange=()=>{store.set("mcserv-ip",$("ipin").value);poll()};
-$("bquit").onclick=async()=>{if(!await ask("¿Cerrar mcserv?\nLos servidores siguen encendidos, pero los amigos no podrán usar sus códigos, no se guardarán copias de inventarios y se cancelarán las exportaciones en curso.","Cerrar"))return;
+$("bquit").onclick=async()=>{if(!await ask("¿Cerrar mcserv?\nLos servidores siguen encendidos, pero los amigos no podrán usar sus códigos, no se guardarán copias de mundos ni de inventarios y se cancelarán las exportaciones en curso.","Cerrar"))return;
   try{await api("/api/quit",{json:{}})}catch(e){}clearTimeout(timer);document.body.innerHTML='<main><h1>mcserv cerrado</h1><p class="mut">Ábrela de nuevo desde el menú de aplicaciones.</p></main>'};
 
 function loadVersions(){ // sin internet queda solo "latest" y se reintenta

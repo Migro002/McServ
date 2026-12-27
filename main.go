@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -33,6 +34,9 @@ type Config struct {
 	Gaming   bool   `json:"gaming,omitempty"`   // «Juego en este PC»
 	IdleStop int    `json:"idleStop,omitempty"` // minutos sin jugadores hasta apagarlo; 0 = nunca
 	Geyser   int    `json:"geyser,omitempty"`   // puerto para jugadores de Bedrock; 0 = mcserv no ha puesto Geyser
+	// CopyEvery: horas entre copias automáticas del mundo; 0 = no se hacen. CopyKeep: cuántas se guardan; 0 = copyKeepNew
+	CopyEvery int `json:"copyEvery,omitempty"`
+	CopyKeep  int `json:"copyKeep,omitempty"`
 	// Before: lo que había en server.properties antes de activar Gaming
 	Before map[string]string `json:"before,omitempty"`
 }
@@ -114,6 +118,9 @@ func checkCfg(c Config) error {
 	}
 	if c.IdleStop < 0 || c.IdleStop > 1440 {
 		return fmt.Errorf("los minutos sin jugadores van de 0 a 1440")
+	}
+	if c.CopyEvery < 0 || c.CopyEvery > 720 || c.CopyKeep < 0 || c.CopyKeep > 100 {
+		return fmt.Errorf("las copias del mundo van de 0 a 720 horas, y se guardan 100 como máximo")
 	}
 	if _, ok := kinds[c.Kind]; !ok {
 		return fmt.Errorf("tipo inválido %q (vanilla, paper, purpur, fabric, quilt, forge, neoforge o bedrock)", c.Kind)
@@ -346,12 +353,14 @@ func usage() {
 	fmt.Fprint(os.Stderr, `uso:
   mcserv create <nombre> [-kind vanilla|paper|purpur|fabric|quilt|forge|neoforge|bedrock] [-version latest] [-ram 2G] [-port 25565] [-offline]
                 [-seed 123] [-world default|flat|largebiomes|amplified] [-structures=false] [-hardcore] -eula
-  mcserv set    <nombre> [-ram 4G] [-port 25566] [-offline=true|false] [-gaming=true|false] [-idle-stop 15]
+  mcserv set    <nombre> [-ram 4G] [-port 25566] [-offline=true|false] [-gaming=true|false] [-idle-stop 15] [-copy-every 6] [-copy-keep 5]
   mcserv update <nombre>    # Bedrock: pone la última versión
   mcserv start  <nombre>
   mcserv stop   <nombre>
   mcserv restart <nombre>
   mcserv import <nombre> <carpeta-del-mundo | archivo.zip>
+  mcserv backup <nombre>    # copia el mundo, también con el servidor encendido
+  mcserv restore <nombre> <copia.zip>    # de la carpeta «copias» del servidor
   mcserv export <nombre> <destino.zip> [-data] [-logs] [-secrets]
   mcserv import-server <nombre> <exportación.zip> [-version 1.21.4] -eula
   mcserv list
@@ -404,7 +413,7 @@ func main() {
 		if *kind == "vanilla" {
 			*kind = ""
 		}
-		cfg := Config{RAM: *ram, Port: *port, Offline: *offline, Kind: *kind}
+		cfg := Config{RAM: *ram, Port: *port, Offline: *offline, Kind: *kind, CopyEvery: copyEveryNew, CopyKeep: copyKeepNew}
 		if err := checkCfg(cfg); err != nil {
 			die(err)
 		}
@@ -421,12 +430,15 @@ func main() {
 		fmt.Println("servidor creado")
 	case "set":
 		c := loadCfg(d)
+		was := c
 		fs.StringVar(&c.RAM, "ram", c.RAM, "RAM máxima")
 		fs.IntVar(&c.Port, "port", c.Port, "puerto")
 		fs.BoolVar(&c.Offline, "offline", c.Offline, "modo no premium (-offline=false para volver a premium)")
 		gaming := fs.Bool("gaming", c.Gaming, "juegas en este mismo PC: el servidor gasta menos")
 		fs.IntVar(&c.IdleStop, "idle-stop", c.IdleStop, "apagar tras estos minutos sin jugadores (0 = nunca; con mcserv abierto)")
 		fs.IntVar(&c.Geyser, "geyser", c.Geyser, "puerto para jugadores de Bedrock, si tiene Geyser")
+		fs.IntVar(&c.CopyEvery, "copy-every", c.CopyEvery, "horas entre copias del mundo (0 = ninguna; con mcserv abierto)")
+		fs.IntVar(&c.CopyKeep, "copy-keep", c.CopyKeep, "cuántas copias del mundo guardar")
 		fs.Parse(flags)
 		if err := checkCfg(c); err != nil {
 			die(err)
@@ -435,7 +447,8 @@ func main() {
 			die(err)
 		}
 		saveCfg(d, c)
-		if _, up := pidOf(d); up {
+		was.CopyEvery, was.CopyKeep = c.CopyEvery, c.CopyKeep // estos valen al momento
+		if _, up := pidOf(d); up && !reflect.DeepEqual(was, c) {
 			fmt.Println("aviso: reinicia el servidor para aplicar los cambios")
 		}
 	case "import":
@@ -444,6 +457,20 @@ func main() {
 		}
 		loadCfg(d) // falla si el servidor no existe
 		importWorld(d, flags[0])
+	case "backup":
+		file, err := copyWorld(d)
+		if err != nil {
+			die(err)
+		}
+		fmt.Println("mundo copiado en", filepath.Join(d, copiesDir, file))
+	case "restore":
+		if len(flags) != 1 {
+			usage()
+		}
+		loadCfg(d)
+		if err := restoreWorld(d, flags[0]); err != nil {
+			die(err)
+		}
 	case "export":
 		if len(flags) < 1 {
 			usage()
@@ -638,7 +665,9 @@ type row struct {
 	Game  bool   `json:"gaming"`
 	Idle  int    `json:"idleStop"`
 	// Geyser: puerto para Bedrock; 0 = no lo tiene activo
-	Geyser int `json:"geyser"`
+	Geyser    int `json:"geyser"`
+	CopyEvery int `json:"copyEvery"`
+	CopyKeep  int `json:"copyKeep"`
 }
 
 func listRows() []row {
@@ -653,8 +682,11 @@ func listRows() []row {
 		if err != nil {
 			continue
 		}
+		if c.CopyKeep == 0 {
+			c.CopyKeep = copyKeepNew
+		}
 		state, rss, cpu := status(d)
-		rows = append(rows, row{e.Name(), state, c.RAM, c.Port, c.Offline, c.Kind, c.Version, rss, int(cpu + .5), c.Gaming, c.IdleStop, geyserPort(d, c)})
+		rows = append(rows, row{e.Name(), state, c.RAM, c.Port, c.Offline, c.Kind, c.Version, rss, int(cpu + .5), c.Gaming, c.IdleStop, geyserPort(d, c), c.CopyEvery, c.CopyKeep})
 	}
 	return rows
 }
