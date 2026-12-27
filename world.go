@@ -34,9 +34,12 @@ func expandHome(p string) string {
 var dims = []string{"", "_nether", "_the_end"}
 
 // tryImportWorld devuelve el error en vez de salir, para que siempre se limpie el temporal.
-func tryImportWorld(d, src string) error {
+func tryImportWorld(d, src string) error { return replaceWorld(d, src, "world") }
+
+// replaceWorld hace lo mismo dejando el mundo con el nombre level.
+func replaceWorld(d, src, level string) error {
 	if _, up := pidOf(d); up {
-		return fmt.Errorf("detén el servidor antes de importar")
+		return fmt.Errorf("apaga el servidor antes de cambiar el mundo")
 	}
 	unlock, err := lock(d)
 	if err != nil {
@@ -77,9 +80,9 @@ func tryImportWorld(d, src string) error {
 	if _, e := os.Stat(filepath.Join(w, "db")); (e == nil) != (c.Kind == bedrock) { // Bedrock guarda el mundo en una base de datos
 		return fmt.Errorf("ese mundo es de la otra edición: los de Java y Bedrock no son compatibles")
 	}
-	dst, stamp := filepath.Join(d, "world"), ".bak-"+time.Now().Format("20060102-150405")
+	dst, stamp := filepath.Join(d, level), ".bak-"+time.Now().Format("20060102-150405")
 	if c.Kind == bedrock {
-		dst = filepath.Join(d, "worlds", "world")
+		dst = filepath.Join(d, "worlds", level)
 		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 			return err
 		}
@@ -108,10 +111,10 @@ func tryImportWorld(d, src string) error {
 	}
 	pp := filepath.Join(d, "server.properties")
 	props, _ := os.ReadFile(pp)
-	if err := writeAtomic(pp, []byte(setProp(string(props), "level-name", "world")), 0o644); err != nil {
+	if err := writeAtomic(pp, []byte(setProp(string(props), "level-name", level)), 0o644); err != nil {
 		return err
 	}
-	fmt.Println("mundo importado")
+	fmt.Println("mundo listo")
 	return nil
 }
 

@@ -80,6 +80,8 @@ func wanted(rel string, o exportOpts, worlds map[string]bool) bool {
 		strings.Contains(low, "/cache/"), strings.Contains(low, "/.cache/"), strings.Contains(low, "/.paper-remapped/"),
 		top == ".fabric", top == ".import-tmp", top == modStage, top == ".mixin.out":
 		return false
+	case top == copiesDir && !worlds[top]: // multiplicarían el tamaño del .zip
+		return false
 	case !o.Secrets && keyFileRe.MatchString(rel):
 		return false
 	case top == "server.jar" || top == "bedrock_server" || top == "bedrock_server.exe" || top == "definitions" || top == "profanity_filter.wlist" || top == "libraries" || top == "versions" || !nested && strings.HasSuffix(top, ".jar"):
@@ -273,10 +275,7 @@ func exportServer(ctx context.Context, d, dest string, o exportOpts, progress fu
 				count(f.size)
 				continue
 			}
-			switch strings.ToLower(filepath.Ext(f.rel)) {
-			case ".mca", ".mcc", ".jar", ".zip", ".gz", ".dat", ".png": // ya vienen comprimidos: recomprimir gasta CPU
-				h.Method = zip.Store
-			}
+			h.Method = zipMethod(f.rel)
 			w, err := z.CreateHeader(h)
 			if err != nil {
 				return err
@@ -301,6 +300,14 @@ func exportServer(ctx context.Context, d, dest string, o exportOpts, progress fu
 		}
 		return nil
 	})
+}
+
+func zipMethod(rel string) uint16 {
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".mca", ".mcc", ".jar", ".zip", ".gz", ".dat", ".png": // ya vienen comprimidos: recomprimir gasta CPU
+		return zip.Store
+	}
+	return zip.Deflate
 }
 
 func readExportInfo(src string) (i exportInfo, err error) {

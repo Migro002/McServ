@@ -35,6 +35,7 @@ const (
 var (
 	kernel32     = syscall.NewLazyDLL("kernel32.dll")
 	lockFileEx   = kernel32.NewProc("LockFileEx")
+	diskFree     = kernel32.NewProc("GetDiskFreeSpaceExW")
 	memoryInfo   = kernel32.NewProc("K32GetProcessMemoryInfo")
 	memoryStatus = kernel32.NewProc("GlobalMemoryStatusEx")
 	reservedRe   = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9])$`)
@@ -239,6 +240,16 @@ func totalMemory() int64 {
 	m.length = uint32(unsafe.Sizeof(m))
 	memoryStatus.Call(uintptr(unsafe.Pointer(&m)))
 	return int64(m.total)
+}
+
+func freeSpace(dir string) (int64, bool) {
+	p, err := syscall.UTF16PtrFromString(dir)
+	if err != nil {
+		return 0, false
+	}
+	var free int64
+	ok, _, _ := diskFree.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&free)), 0, 0)
+	return free, ok != 0
 }
 
 func fileID(f *os.File, _ os.FileInfo) uint64 {
