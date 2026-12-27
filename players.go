@@ -19,8 +19,9 @@ import (
 // (<mundo>/players/data/<uuid>.dat desde Minecraft 26.1, <mundo>/playerdata/ en versiones anteriores).
 
 const (
-	keepOld  = 5 * time.Minute // la copia anterior se borra 5 min después de una nueva
-	stampFmt = "20060102-150405"
+	keepOld    = 5 * time.Minute // la copia anterior se borra 5 min después de una nueva
+	keepDeaths = 10              // copias de muerte por jugador: no caducan, porque quien muere puede avisar tarde
+	stampFmt   = "20060102-150405"
 )
 
 var (
@@ -218,12 +219,21 @@ func datFiles(dir string) (fs []string) {
 	return
 }
 
-// sweep borra cada copia cuya siguiente copia ya tiene 5 minutos o más.
+// sweep borra cada copia cuya siguiente copia ya tiene 5 minutos o más, salvo las últimas keepDeaths muertes.
 func sweep(d string, now time.Time) {
 	dirs, _ := os.ReadDir(filepath.Join(d, "respaldos"))
 	for _, e := range dirs {
 		fs := datFiles(filepath.Join(d, "respaldos", e.Name()))
-		for i := 0; i+1 < len(fs); i++ {
+		deaths := 0
+		for i := len(fs) - 1; i >= 0; i-- { // de la más nueva a la más vieja
+			if strings.HasSuffix(fs[i], "-death.dat") {
+				if deaths++; deaths <= keepDeaths {
+					continue
+				}
+			}
+			if i+1 == len(fs) {
+				continue // la más nueva siempre se queda
+			}
 			if t, ok := stamp(fs[i+1]); ok && now.Sub(t) >= keepOld {
 				os.Remove(fs[i])
 			}

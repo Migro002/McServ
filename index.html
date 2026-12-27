@@ -178,7 +178,7 @@ fieldset{border:0;padding:0;margin:0 0 1rem;display:grid;grid-template-columns:r
 <div class="panel" data-t="jugadores" hidden>
 <div class="card" id="plist"></div>
 <p class="tip" data-bed>En Bedrock no se guardan copias del inventario: cada jugador va dentro de la base de datos del mundo.</p>
-<p class="tip" data-java>Se guarda una copia del inventario al entrar, al morir y al salir. La copia anterior se borra 5 minutos después de una nueva. La de «murió» es el último guardado del servidor (cada ~5 min), no el instante exacto. Para restaurar, el jugador debe estar desconectado.</p>
+<p class="tip" data-java>Se guarda una copia del inventario al entrar, al morir y al salir. La copia anterior se borra 5 minutos después de una nueva. Las de las últimas 10 muertes de cada jugador se conservan. La de «murió» es el último guardado del servidor (cada ~5 min), no el instante exacto. Para restaurar, el jugador debe estar desconectado.</p>
 <h2>Quién puede entrar</h2>
 <div class="card">
 <label class="chk"><input type="checkbox" id="wlon">Solo pueden entrar los jugadores de la whitelist</label>
