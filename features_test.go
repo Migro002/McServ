@@ -241,3 +241,37 @@ func TestModsOnlyJars(t *testing.T) {
 		t.Errorf("ruta fuera de mods/ aceptada")
 	}
 }
+
+func TestSweepKeepsDeaths(t *testing.T) {
+	d := t.TempDir()
+	now := time.Now()
+	add := func(ago time.Duration, why string) string {
+		n := now.Add(-ago).Format(stampFmt) + "-" + why + ".dat"
+		put(t, d, "respaldos/Steve/"+n, "x")
+		return n
+	}
+	files := func() (out []string) {
+		for _, b := range backups(d, "Steve") {
+			out = append(out, b.File)
+		}
+		return
+	}
+	// entra, muere y sale; el jugador avisa dos días después
+	add(50*time.Hour, "join")
+	death := add(49*time.Hour, "death")
+	leave := add(48*time.Hour, "leave")
+	sweep(d, now)
+	if got := files(); len(got) != 2 || got[0] != leave || got[1] != death {
+		t.Fatalf("tras morir y salir quedan %v", got)
+	}
+	// muchas muertes: solo se conservan las últimas keepDeaths
+	for i := keepDeaths + 5; i > 0; i-- {
+		add(time.Duration(i)*time.Hour, "death")
+	}
+	last := add(30*time.Minute, "leave")
+	sweep(d, now)
+	got := files()
+	if len(got) != keepDeaths+1 || got[0] != last || !strings.HasPrefix(got[keepDeaths], now.Add(-keepDeaths*time.Hour).Format(stampFmt)) {
+		t.Errorf("tras muchas muertes quedan %v", got)
+	}
+}
